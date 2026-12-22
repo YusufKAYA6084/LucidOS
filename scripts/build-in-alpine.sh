@@ -65,25 +65,38 @@ cp "$W/src/profile/mkimg.lucidos.sh" "$W/src/profile/genapkovl-lucidos.sh" "$W/a
 chmod +x "$W/aports/scripts/genapkovl-lucidos.sh"
 
 # ---------------------------------------------------------------- ISO
-export LUCIDOS_OVERLAY="$W/src/overlay"
-export LUCIDOS_HW_PROFILE="$HW_PROFILE"
-export LUCIDOS_VERSION LUCIDOS_NAME LUCIDOS_CODENAME
+# mkimage.sh invokes apk with --usermode, which apk-tools refuses as root.
+# Run it as a dedicated unprivileged user.
+if ! id builder >/dev/null 2>&1; then
+	adduser -D -G abuild builder
+fi
+chmod -R a+rX "$W/src/overlay"
+chown -R builder:abuild "$W/aports" "$W/repo"
 
 rm -rf "$W/mkwork" "$W/iso"
 mkdir -p "$W/mkwork" "$W/iso"
+chown builder:abuild "$W/mkwork" "$W/iso"
 
 log "Building ISO image (mkimage)"
-cd "$W/aports/scripts"
-sh mkimage.sh \
-	--tag "$LUCIDOS_VERSION" \
-	--outdir "$W/iso" \
-	--workdir "$W/mkwork" \
-	--arch "$ARCH" \
-	--hostkeys \
-	--repository "$ALPINE_MIRROR/v$ALPINE_BRANCH/main" \
-	--extra-repository "$ALPINE_MIRROR/v$ALPINE_BRANCH/community" \
-	--extra-repository "$LOCAL_REPO" \
-	--profile lucidos
+su -s /bin/sh builder -c "
+	set -eu
+	export LUCIDOS_OVERLAY='$W/src/overlay'
+	export LUCIDOS_HW_PROFILE='$HW_PROFILE'
+	export LUCIDOS_VERSION='$LUCIDOS_VERSION'
+	export LUCIDOS_NAME='$LUCIDOS_NAME'
+	export LUCIDOS_CODENAME='$LUCIDOS_CODENAME'
+	cd '$W/aports/scripts'
+	sh mkimage.sh \
+		--tag '$LUCIDOS_VERSION' \
+		--outdir '$W/iso' \
+		--workdir '$W/mkwork' \
+		--arch '$ARCH' \
+		--hostkeys \
+		--repository '$ALPINE_MIRROR/v$ALPINE_BRANCH/main' \
+		--repository '$ALPINE_MIRROR/v$ALPINE_BRANCH/community' \
+		--repository '$LOCAL_REPO' \
+		--profile lucidos
+"
 
 # ---------------------------------------------------------------- export
 rm -rf "$SRC/out"
