@@ -56,7 +56,7 @@ ls -la "$LOCAL_REPO/noarch/" 2>/dev/null || true
 if [ ! -d "$W/aports/.git" ]; then
 	log "Cloning aports/scripts (${ALPINE_BRANCH}-stable)"
 	git clone --depth=1 --branch "${ALPINE_BRANCH}-stable" --filter=blob:none --sparse \
-		https://gitlab.alpinelinux.org/alpine/aports.git "$W/aports"
+		https://github.com/alpinelinux/aports.git "$W/aports"
 	git -C "$W/aports" sparse-checkout set scripts
 else
 	git -C "$W/aports" pull --ff-only --depth=1 || true
