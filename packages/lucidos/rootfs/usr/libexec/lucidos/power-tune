@@ -1,0 +1,63 @@
+#!/bin/sh
+# LucidOS donanım ayarları: disk zamanlayıcı, readahead, APM, konsol karartma, WOL
+. /usr/lib/lucidos/common.sh
+
+has_tlp() { command -v tlp >/dev/null 2>&1; }
+
+set_sched() {
+	local q=$1/queue want=$2
+	[ -w "$q/scheduler" ] || return 0
+	if ! grep -qw "$want" "$q/scheduler"; then
+		case "$want" in
+		bfq) modprobe bfq 2>/dev/null ;;
+		mq-deadline) modprobe mq-deadline 2>/dev/null ;;
+		kyber) modprobe kyber-iosched 2>/dev/null ;;
+		esac
+	fi
+	if grep -qw "$want" "$q/scheduler"; then
+		echo "$want" > "$q/scheduler" 2>/dev/null
+	elif grep -qw mq-deadline "$q/scheduler"; then
+		echo mq-deadline > "$q/scheduler" 2>/dev/null
+	fi
+}
+
+for d in /sys/block/*; do
+	n=${d##*/}
+	case "$n" in loop*|ram*|zram*|sr*|dm-*|md*|nbd*) continue ;; esac
+	[ -r "$d/queue/rotational" ] || continue
+	if [ "$(cat "$d/queue/rotational")" = 1 ]; then
+		set_sched "$d" "$HDD_SCHEDULER"
+		is_num "$HDD_READAHEAD_KB" && echo "$HDD_READAHEAD_KB" > "$d/queue/read_ahead_kb" 2>/dev/null
+		if ! has_tlp && is_num "$HDD_APM" && command -v hdparm >/dev/null 2>&1; then
+			hdparm -B "$HDD_APM" "/dev/$n" >/dev/null 2>&1
+		fi
+	else
+		set_sched "$d" "$SSD_SCHEDULER"
+	fi
+done
+
+# SATA bağlantı güç yönetimi (TLP yoksa)
+if ! has_tlp; then
+	for h in /sys/class/scsi_host/host*/link_power_management_policy; do
+		[ -w "$h" ] && echo med_power_with_dipm > "$h" 2>/dev/null
+	done
+fi
+
+# Konsol karartma (dakika) - VT escape: ESC [ 9 ; n ]
+if is_num "$CONSOLE_BLANK_MIN"; then
+	for t in /dev/tty1 /dev/tty2 /dev/tty3 /dev/tty4 /dev/tty5 /dev/tty6; do
+		[ -w "$t" ] && printf '\033[9;%s]' "$CONSOLE_BLANK_MIN" > "$t" 2>/dev/null
+	done
+fi
+
+# Wake-on-LAN (kablolu arayüzler)
+if is_yes "$WOL_ENABLE" && command -v ethtool >/dev/null 2>&1; then
+	for i in /sys/class/net/*; do
+		n=${i##*/}
+		[ -e "$i/device" ] || continue
+		[ -d "$i/wireless" ] && continue
+		ethtool -s "$n" wol g >/dev/null 2>&1
+	done
+fi
+
+exit 0

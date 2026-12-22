@@ -1,0 +1,2 @@
+# Varsayılan: SSH (port değişikliği: lucid ssh port <n>)
+tcp 22

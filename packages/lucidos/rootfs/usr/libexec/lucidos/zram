@@ -1,0 +1,76 @@
+#!/bin/sh
+# LucidOS zram swap: zram start|stop|status
+. /usr/lib/lucidos/common.sh
+
+DEV=/dev/zram0
+SYS=/sys/block/zram0
+
+zram_active() { grep -q '^/dev/zram0 ' /proc/swaps 2>/dev/null; }
+
+zram_start() {
+	local i mm algo a memkb sizekb
+	zram_active && return 0
+
+	[ -d "$SYS" ] || modprobe zram num_devices=1 || return 1
+	i=0
+	while [ ! -d "$SYS" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+	[ -d "$SYS" ] || { echo "zram: cihaz oluşmadı" >&2; return 1; }
+
+	# mdev düğümü oluşturmadıysa elle oluştur
+	i=0
+	while [ ! -b "$DEV" ] && [ $i -lt 20 ]; do sleep 0.1; i=$((i + 1)); done
+	if [ ! -b "$DEV" ]; then
+		mm=$(cat "$SYS/dev")
+		mknod "$DEV" b "${mm%:*}" "${mm#*:}"
+	fi
+
+	[ "$(cat "$SYS/disksize")" != 0 ] && echo 1 > "$SYS/reset"
+
+	algo=${ZRAM_ALGO:-zstd}
+	if grep -qw "$algo" "$SYS/comp_algorithm"; then
+		echo "$algo" > "$SYS/comp_algorithm"
+	else
+		for a in zstd lz4 lzo-rle lzo; do
+			if grep -qw "$a" "$SYS/comp_algorithm"; then
+				echo "$a" > "$SYS/comp_algorithm"
+				break
+			fi
+		done
+	fi
+
+	memkb=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
+	is_num "$ZRAM_PERCENT" || ZRAM_PERCENT=50
+	sizekb=$((memkb * ZRAM_PERCENT / 100))
+	echo "${sizekb}K" > "$SYS/disksize" || return 1
+	mkswap "$DEV" >/dev/null || return 1
+	swapon -p "${ZRAM_PRIORITY:-100}" "$DEV" || return 1
+	lucid_log "zram swap etkin: $((sizekb / 1024)) MB, $(sed 's/.*\[\(.*\)\].*/\1/' "$SYS/comp_algorithm")"
+}
+
+zram_stop() {
+	zram_active && swapoff "$DEV"
+	[ -w "$SYS/reset" ] && echo 1 > "$SYS/reset"
+	return 0
+}
+
+zram_status() {
+	if ! zram_active; then
+		echo "zram: kapalı"
+		return 1
+	fi
+	awk -v algo="$(sed 's/.*\[\(.*\)\].*/\1/' "$SYS/comp_algorithm")" '
+		{ orig=$1; compr=$2; used=$3 }
+		END {
+			printf "zram: etkin (%s) veri %.0f MB -> %.0f MB bellek", algo, orig/1048576, used/1048576
+			if (compr > 0) printf ", oran %.1fx", orig/compr
+			printf "\n"
+		}' "$SYS/mm_stat"
+}
+
+case "${1:-}" in
+	start) zram_start ;;
+	stop) zram_stop ;;
+	restart) zram_stop; zram_start ;;
+	status) zram_status ;;
+	*) echo "kullanım: $0 start|stop|restart|status" >&2; exit 1 ;;
+esac

@@ -1,0 +1,109 @@
+# Maintainer: LucidOS <build@lucidos.local>
+pkgname=lucidos
+pkgver=0.1.0
+pkgrel=0
+pkgdesc="LucidOS temel sistemi: servisler, ayarlar ve lucid yönetim aracı"
+url="https://github.com/lucidos"
+arch="noarch"
+license="MIT"
+depends="
+	alpine-base
+	busybox-openrc
+	dialog
+	nftables
+	tlp
+	smartmontools
+	smartmontools-openrc
+	hdparm
+	lm-sensors
+	ethtool
+	lsblk
+	iw
+	wpa_supplicant
+	openssh
+	chrony
+	e2fsprogs
+	dosfstools
+	exfatprogs
+	ntfs-3g
+	htop
+	nano
+	curl
+	"
+install="$pkgname.post-install $pkgname.post-upgrade"
+subpackages="
+	$pkgname-hw-4540s:_hw_4540s:noarch
+	$pkgname-hw-generic:_hw_generic:noarch
+	"
+source=""
+options="!check !strip"
+
+build() {
+	:
+}
+
+package() {
+	cd "$startdir"/rootfs
+
+	# Windows/NTFS'ten gelen izinlere güvenme: hepsini açıkça ayarla
+	find . -type d | while read -r d; do
+		install -d -m755 "$pkgdir/$d"
+	done
+	find . -type f | while read -r f; do
+		install -m644 "$f" "$pkgdir/$f"
+	done
+
+	for f in \
+		"$pkgdir"/usr/bin/* \
+		"$pkgdir"/usr/libexec/lucidos/* \
+		"$pkgdir"/etc/init.d/* \
+		"$pkgdir"/etc/periodic/*/*; do
+		[ -f "$f" ] && chmod 755 "$f"
+	done
+
+	for h in ac-lost ac-restored battery-low shutdown; do
+		install -d -m755 "$pkgdir"/etc/lucidos/hooks/$h.d
+	done
+	install -d -m755 "$pkgdir"/etc/lucidos/firewall.d
+
+	echo "$pkgver" > "$pkgdir"/etc/lucidos/version
+
+	# Depo imza anahtarı: kurulu sistem LucidOS paketlerine güvensin
+	if [ -n "$LUCIDOS_PUBKEY" ] && [ -f "$LUCIDOS_PUBKEY" ]; then
+		install -Dm644 "$LUCIDOS_PUBKEY" \
+			"$pkgdir"/etc/apk/keys/"${LUCIDOS_PUBKEY##*/}"
+	fi
+}
+
+_hw_4540s() {
+	pkgdesc="LucidOS donanım profili: HP ProBook 4540s (Ivy Bridge, HD 4000 / HD 7650M, RTL8111)"
+	depends="
+		$pkgname
+		intel-ucode
+		linux-firmware-intel
+		linux-firmware-other
+		linux-firmware-rtl_nic
+		linux-firmware-radeon
+		linux-firmware-brcm
+		"
+	install -d "$subpkgdir"/etc/lucidos/hw.d
+	cat > "$subpkgdir"/etc/lucidos/hw.d/4540s <<-EOF
+	HW_PROFILE=4540s
+	HW_NAME="HP ProBook 4540s"
+	EOF
+}
+
+_hw_generic() {
+	pkgdesc="LucidOS donanım profili: genel eski PC (tüm firmware + mikrokod)"
+	depends="
+		$pkgname
+		intel-ucode
+		amd-ucode
+		linux-firmware
+		"
+	install -d "$subpkgdir"/etc/lucidos/hw.d
+	cat > "$subpkgdir"/etc/lucidos/hw.d/generic <<-EOF
+	HW_PROFILE=generic
+	HW_NAME="Genel x86_64 PC"
+	EOF
+}

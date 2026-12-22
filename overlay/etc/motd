@@ -1,0 +1,14 @@
+
+  _                _     _  ___  ____
+ | |   _   _  ___(_) __| |/ _ \/ ___|
+ | |  | | | |/ __| |/ _` | | | \___ \
+ | |__| |_| | (__| | (_| | |_| |___) |
+ |_____\__,_|\___|_|\__,_|\___/|____/
+
+ Eski donanım, yeni görev.  (Alpine Linux tabanlı)
+
+ Yönetim aracı ........ lucid           (menü)
+ Durum ................ lucid status
+ Uygulamalar .......... lucid apps list
+ Diske kurulum ........ setup-alpine    (canlı moddaysanız)
+

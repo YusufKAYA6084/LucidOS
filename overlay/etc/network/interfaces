@@ -1,0 +1,6 @@
+auto lo
+iface lo inet loopback
+
+# Canlı modda kablolu ağ otomatik DHCP. Kalıcı ayar: setup-interfaces veya 'lucid' > Ağ
+auto eth0
+iface eth0 inet dhcp

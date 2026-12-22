@@ -1,0 +1,21 @@
+#!/bin/sh
+# Yükseltmede de servis/ayar tutarlılığını sağla
+for s in \
+	lucid-zram:boot \
+	lucid-firewall:boot \
+	lucid-power:default \
+	lucid-guard:default
+do
+	svc=${s%%:*}
+	lvl=${s#*:}
+	[ -e /etc/init.d/"$svc" ] || continue
+	rc-update add "$svc" "$lvl" >/dev/null 2>&1 || true
+done
+
+if [ -f /etc/ssh/sshd_config ] && ! grep -q 'sshd_config.d' /etc/ssh/sshd_config; then
+	sed -i '1i Include /etc/ssh/sshd_config.d/*.conf' /etc/ssh/sshd_config
+fi
+
+getent group lucidshare >/dev/null 2>&1 || addgroup -S lucidshare 2>/dev/null || true
+
+exit 0

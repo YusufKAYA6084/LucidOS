@@ -1,0 +1,75 @@
+#!/bin/sh
+# LucidOS güvenlik duvarı (nftables, 'inet lucidos' tablosu)
+#   firewall apply|flush|check|show
+# Kurallar /etc/lucidos/firewall.d/*.ports dosyalarından üretilir.
+# Satır biçimi:  <tcp|udp> <port|başlangıç-bitiş> [kaynak-ağ]
+#   tcp 22
+#   tcp 445 192.168.1.0/24
+#   udp 137-138
+. /usr/lib/lucidos/common.sh
+
+FW_DIR=/etc/lucidos/firewall.d
+OUT=$LUCID_RUN/firewall.nft
+
+gen() {
+	echo "table inet lucidos"
+	echo "delete table inet lucidos"
+	echo "table inet lucidos {"
+	echo "	chain input {"
+	echo "		type filter hook input priority filter; policy drop;"
+	echo "		ct state established,related accept"
+	echo "		ct state invalid drop"
+	echo "		iif lo accept"
+	echo "		meta l4proto ipv6-icmp accept"
+	is_yes "$FIREWALL_ALLOW_PING" && echo "		meta l4proto icmp accept"
+	echo "		udp sport 67 udp dport 68 accept"
+	echo "		udp sport 547 udp dport 546 accept"
+	cat "$FW_DIR"/*.ports 2>/dev/null | tr -d '\r' | while read -r proto port src _rest; do
+		case "$proto" in
+		''|\#*) continue ;;
+		tcp|udp) ;;
+		*) echo "lucid-firewall: geçersiz protokol atlandı: $proto" >&2; continue ;;
+		esac
+		case "$port" in
+		''|*[!0-9-]*) echo "lucid-firewall: geçersiz port atlandı: $port" >&2; continue ;;
+		esac
+		if [ -n "$src" ]; then
+			case "$src" in
+			*:*) echo "		ip6 saddr $src $proto dport $port accept" ;;
+			*)   echo "		ip saddr $src $proto dport $port accept" ;;
+			esac
+		else
+			echo "		$proto dport $port accept"
+		fi
+	done
+	echo "		counter comment \"lucidos-dropped\""
+	echo "	}"
+	echo "}"
+}
+
+mkdir -p "$LUCID_RUN"
+
+case "${1:-}" in
+	apply)
+		gen > "$OUT"
+		nft -f "$OUT"
+		;;
+	check)
+		gen > "$OUT"
+		nft -c -f "$OUT" && echo "kurallar geçerli"
+		;;
+	flush)
+		nft delete table inet lucidos 2>/dev/null
+		true
+		;;
+	show)
+		nft list table inet lucidos 2>/dev/null || echo "güvenlik duvarı kapalı"
+		;;
+	gen)
+		gen
+		;;
+	*)
+		echo "kullanım: $0 apply|check|flush|show|gen" >&2
+		exit 1
+		;;
+esac

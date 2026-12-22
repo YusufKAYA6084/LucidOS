@@ -1,0 +1,26 @@
+#!/sbin/openrc-run
+# shellcheck shell=sh
+
+description="LucidOS zram sıkıştırılmış swap"
+
+depend() {
+	need localmount
+	after modules
+}
+
+start() {
+	. /usr/lib/lucidos/common.sh
+	if ! is_yes "$ZRAM_ENABLE"; then
+		einfo "zram devre dışı (ZRAM_ENABLE=no)"
+		return 0
+	fi
+	ebegin "zram swap başlatılıyor"
+	/usr/libexec/lucidos/zram start
+	eend $?
+}
+
+stop() {
+	ebegin "zram swap durduruluyor"
+	/usr/libexec/lucidos/zram stop
+	eend $?
+}

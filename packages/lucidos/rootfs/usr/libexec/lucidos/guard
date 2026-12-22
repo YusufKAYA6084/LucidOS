@@ -1,0 +1,154 @@
+#!/bin/sh
+# LucidOS koruma servisi: batarya (UPS), termal, kapak
+. /usr/lib/lucidos/common.sh
+
+mkdir -p "$LUCID_RUN"
+
+prev_ac=$(ac_online)
+ac_lost_at=0
+[ "$prev_ac" = 0 ] && ac_lost_at=$(date +%s)
+bat_warned=0
+temp_warned=0
+crit_count=0
+lid_prev=open
+shutting_down=0
+
+trap 'lucid_load_conf; lucid_log "guard: yapılandırma yeniden yüklendi"' HUP
+trap 'backlight_on; exit 0' TERM INT
+
+do_shutdown() {
+	[ "$shutting_down" = 1 ] && return 0
+	shutting_down=1
+	lucid_notify "$1 - sistem güvenli şekilde kapatılıyor" crit
+	lucid_run_hooks shutdown "$1"
+	sync
+	poweroff
+}
+
+# ---------------------------------------------------------------- batarya
+check_battery() {
+	local ac st cap el
+	ac=$(ac_online)
+	if [ "$ac" != "$prev_ac" ]; then
+		case "$ac" in
+		0)
+			ac_lost_at=$(date +%s)
+			lucid_notify "Elektrik kesildi! Batarya ile çalışılıyor (%$(bat_capacity 2>/dev/null || echo '?'))" warning
+			lucid_run_hooks ac-lost "$(bat_capacity 2>/dev/null)"
+			;;
+		1)
+			ac_lost_at=0
+			bat_warned=0
+			lucid_notify "Elektrik geri geldi."
+			lucid_run_hooks ac-restored "$(bat_capacity 2>/dev/null)"
+			;;
+		esac
+		prev_ac=$ac
+	fi
+
+	bat_dir >/dev/null || return 0
+	cap=$(bat_capacity) || return 0
+	is_num "$cap" || return 0
+	st=$(bat_status)
+
+	if [ "$ac" = 0 ] || [ "$st" = Discharging ]; then
+		if [ "$cap" -le "$BATTERY_SHUTDOWN_PCT" ]; then
+			do_shutdown "Batarya kritik seviyede (%$cap)"
+			return 0
+		fi
+		if [ "$bat_warned" = 0 ] && [ "$cap" -le "$BATTERY_WARN_PCT" ]; then
+			bat_warned=1
+			lucid_notify "Batarya düşük (%$cap). %$BATTERY_SHUTDOWN_PCT seviyesinde kapanacak." warning
+			lucid_run_hooks battery-low "$cap"
+		fi
+		if is_num "$BATTERY_MAX_MINUTES" && [ "$BATTERY_MAX_MINUTES" -gt 0 ] && [ "$ac_lost_at" -gt 0 ]; then
+			el=$(( ($(date +%s) - ac_lost_at) / 60 ))
+			if [ "$el" -ge "$BATTERY_MAX_MINUTES" ]; then
+				do_shutdown "Elektrik $el dakikadır yok"
+			fi
+		fi
+	fi
+}
+
+# ---------------------------------------------------------------- termal
+check_thermal() {
+	local t
+	t=$(cpu_temp)
+	is_num "$t" || return 0
+	if [ "$t" -ge "$TEMP_CRIT" ]; then
+		crit_count=$((crit_count + 1))
+		lucid_log "CPU sıcaklığı kritik: ${t}°C ($crit_count/$TEMP_CRIT_CHECKS)" crit
+		if [ "$crit_count" -ge "$TEMP_CRIT_CHECKS" ]; then
+			do_shutdown "CPU aşırı ısındı (${t}°C). Fanı ve havalandırmayı kontrol edin"
+		fi
+	else
+		crit_count=0
+	fi
+	if [ "$t" -ge "$TEMP_WARN" ]; then
+		if [ "$temp_warned" = 0 ]; then
+			temp_warned=1
+			lucid_notify "CPU sıcaklığı yüksek: ${t}°C" warning
+		fi
+	elif [ "$t" -lt $((TEMP_WARN - 10)) ]; then
+		temp_warned=0
+	fi
+}
+
+# ---------------------------------------------------------------- kapak
+backlight_off() {
+	local bl n
+	for bl in /sys/class/backlight/*; do
+		[ -d "$bl" ] || continue
+		n=${bl##*/}
+		cat "$bl/brightness" > "$LUCID_RUN/$n.brightness" 2>/dev/null
+		[ -w "$bl/bl_power" ] && echo 4 > "$bl/bl_power" 2>/dev/null
+		[ -w "$bl/brightness" ] && echo 0 > "$bl/brightness" 2>/dev/null
+	done
+}
+
+backlight_on() {
+	local bl n v
+	for bl in /sys/class/backlight/*; do
+		[ -d "$bl" ] || continue
+		n=${bl##*/}
+		[ -w "$bl/bl_power" ] && echo 0 > "$bl/bl_power" 2>/dev/null
+		v=$(cat "$LUCID_RUN/$n.brightness" 2>/dev/null)
+		is_num "$v" || v=$(cat "$bl/max_brightness" 2>/dev/null)
+		[ -w "$bl/brightness" ] && echo "$v" > "$bl/brightness" 2>/dev/null
+	done
+}
+
+check_lid() {
+	local s
+	s=$(lid_state)
+	[ "$s" = none ] && return 0
+	[ "$s" = "$lid_prev" ] && return 0
+	case "$s" in
+	closed) backlight_off; lucid_log "kapak kapandı: ekran ışığı kapatıldı (sistem çalışıyor)" ;;
+	open)   backlight_on;  lucid_log "kapak açıldı" ;;
+	esac
+	lid_prev=$s
+}
+
+write_state() {
+	{
+		echo "AC=$(ac_online)"
+		echo "BAT_CAP=$(bat_capacity 2>/dev/null)"
+		echo "BAT_STATUS=$(bat_status 2>/dev/null)"
+		echo "TEMP=$(cpu_temp)"
+		echo "LID=$(lid_state)"
+		echo "UPDATED=$(date +%s)"
+	} > "$LUCID_RUN/guard.state.tmp" && mv "$LUCID_RUN/guard.state.tmp" "$LUCID_RUN/guard.state"
+}
+
+lucid_log "guard başladı (AC=$prev_ac, batarya=$(bat_capacity 2>/dev/null || echo yok))"
+
+while :; do
+	is_yes "$BATTERY_GUARD" && check_battery
+	is_yes "$THERMAL_GUARD" && check_thermal
+	[ "$LID_ACTION" = backlight-off ] && check_lid
+	write_state
+	is_num "$GUARD_INTERVAL" || GUARD_INTERVAL=20
+	sleep "$GUARD_INTERVAL" &
+	wait $!
+done
