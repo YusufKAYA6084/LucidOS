@@ -31,7 +31,7 @@ export PACKAGER="LucidOS Build <build@lucidos.local>"
 mkdir -p /root/.abuild
 if ! grep -q '^PACKAGER_PRIVKEY=' /root/.abuild/abuild.conf 2>/dev/null; then
 	log "Generating APK signing key"
-	abuild-keygen -a -i -n
+	abuild-keygen -a -n
 fi
 # shellcheck disable=SC1091
 . /root/.abuild/abuild.conf
