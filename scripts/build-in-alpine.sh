@@ -1,35 +1,36 @@
 #!/bin/sh
-# Alpine içinde (chroot veya gerçek sistem) root olarak çalışır.
-# 1) lucidos paketlerini derler (yerel apk deposu)
-# 2) aports/scripts/mkimage.sh ile ISO üretir
+# Runs as root inside Alpine (chroot or native).
+# 1) Builds lucidos APK packages into a local repo
+# 2) Builds the ISO via aports/scripts/mkimage.sh
+# 3) Copies ISO, checksums, and APK packages to $SRC/out/
 set -eu
 
-SRC=${LUCIDOS_SRC:?LUCIDOS_SRC tanımlı değil}
+SRC=${LUCIDOS_SRC:?LUCIDOS_SRC is not set}
 eval "$(tr -d '\r' < "$SRC/config/lucidos.conf")"
 
 W=/build
 log() { printf '\033[1;36m[lucidos]\033[0m %s\n' "$*"; }
 
-[ "$(id -u)" -eq 0 ] || { echo "root gerekli" >&2; exit 1; }
+[ "$(id -u)" -eq 0 ] || { echo "must run as root" >&2; exit 1; }
 
-# ---------------------------------------------------------------- araçlar
-log "Build araçları kuruluyor"
+# ---------------------------------------------------------------- tools
+log "Installing build dependencies"
 apk update
 apk add alpine-sdk alpine-conf apk-tools busybox fakeroot git \
 	syslinux xorriso squashfs-tools grub grub-efi mtools dosfstools
 
-# ---------------------------------------------------------------- kaynaklar
-log "Kaynaklar $W/src içine kopyalanıyor (CRLF temizliği)"
+# ---------------------------------------------------------------- sources
+log "Staging sources into $W/src (normalizing line endings)"
 rm -rf "$W/src"
 mkdir -p "$W/src"
 cp -r "$SRC/packages" "$SRC/profile" "$SRC/overlay" "$SRC/config" "$W/src/"
 find "$W/src" -type f -exec sed -i 's/\r$//' {} +
 
-# ---------------------------------------------------------------- imza anahtarı
+# ---------------------------------------------------------------- signing key
 export PACKAGER="LucidOS Build <build@lucidos.local>"
 mkdir -p /root/.abuild
 if ! grep -q '^PACKAGER_PRIVKEY=' /root/.abuild/abuild.conf 2>/dev/null; then
-	log "apk imzalama anahtarı üretiliyor"
+	log "Generating APK signing key"
 	abuild-keygen -a -i -n
 fi
 # shellcheck disable=SC1091
@@ -40,19 +41,20 @@ mkdir -p "$SRC/keys"
 cp "$PUBKEY" "$SRC/keys/" 2>/dev/null || true
 export LUCIDOS_PUBKEY="$PUBKEY"
 
-# ---------------------------------------------------------------- paketler
-log "lucidos paketleri derleniyor"
+# ---------------------------------------------------------------- packages
+log "Building lucidos APK packages"
 rm -rf "$W/repo"
 export REPODEST="$W/repo"
 cd "$W/src/packages/lucidos"
 sed -i "s/^pkgver=.*/pkgver=$LUCIDOS_VERSION/" APKBUILD
 abuild -F -r
 LOCAL_REPO="$W/repo/packages"
-ls "$LOCAL_REPO/$ARCH/"
+ls -la "$LOCAL_REPO/$ARCH/" 2>/dev/null || true
+ls -la "$LOCAL_REPO/noarch/" 2>/dev/null || true
 
 # ---------------------------------------------------------------- aports/scripts
 if [ ! -d "$W/aports/.git" ]; then
-	log "aports/scripts indiriliyor (${ALPINE_BRANCH}-stable)"
+	log "Cloning aports/scripts (${ALPINE_BRANCH}-stable)"
 	git clone --depth=1 --branch "${ALPINE_BRANCH}-stable" --filter=blob:none --sparse \
 		https://gitlab.alpinelinux.org/alpine/aports.git "$W/aports"
 	git -C "$W/aports" sparse-checkout set scripts
@@ -70,7 +72,7 @@ export LUCIDOS_VERSION LUCIDOS_NAME LUCIDOS_CODENAME
 rm -rf "$W/mkwork" "$W/iso"
 mkdir -p "$W/mkwork" "$W/iso"
 
-log "ISO oluşturuluyor (mkimage)"
+log "Building ISO image (mkimage)"
 cd "$W/aports/scripts"
 sh mkimage.sh \
 	--tag "$LUCIDOS_VERSION" \
@@ -83,10 +85,27 @@ sh mkimage.sh \
 	--extra-repository "$LOCAL_REPO" \
 	--profile lucidos
 
-mkdir -p "$SRC/out"
+# ---------------------------------------------------------------- export
+rm -rf "$SRC/out"
+mkdir -p "$SRC/out/packages"
+
 for iso in "$W"/iso/*.iso; do
 	[ -e "$iso" ] || continue
 	cp "$iso" "$SRC/out/"
 	( cd "$SRC/out" && sha256sum "${iso##*/}" > "${iso##*/}.sha256" )
-	log "Hazır: out/${iso##*/}"
+	log "ISO ready: out/${iso##*/}"
 done
+
+for dir in "$LOCAL_REPO/$ARCH" "$LOCAL_REPO/noarch"; do
+	[ -d "$dir" ] || continue
+	for f in "$dir"/*.apk "$dir"/APKINDEX.tar.gz; do
+		[ -e "$f" ] || continue
+		cp "$f" "$SRC/out/packages/"
+	done
+done
+cp "$PUBKEY" "$SRC/out/packages/" 2>/dev/null || true
+
+if ls "$SRC/out/packages/"*.apk >/dev/null 2>&1; then
+	( cd "$SRC/out/packages" && sha256sum *.apk > SHA256SUMS )
+	log "Packages ready: out/packages/"
+fi

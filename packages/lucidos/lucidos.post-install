@@ -1,5 +1,5 @@
 #!/bin/sh
-# LucidOS servislerini runlevel'lara ekle (mevcut olanları)
+# Enable LucidOS services in OpenRC runlevels
 for s in \
 	lucid-zram:boot \
 	lucid-firewall:boot \
@@ -17,12 +17,11 @@ do
 	rc-update add "$svc" "$lvl" >/dev/null 2>&1 || true
 done
 
-# sshd_config.d drop-in'lerinin okunduğundan emin ol (ilk değer kazanır -> en üste)
+# Ensure sshd_config.d drop-ins are loaded first (first match wins in sshd)
 if [ -f /etc/ssh/sshd_config ] && ! grep -q 'sshd_config.d' /etc/ssh/sshd_config; then
 	sed -i '1i Include /etc/ssh/sshd_config.d/*.conf' /etc/ssh/sshd_config
 fi
 
-# Samba paylaşım grubu
 getent group lucidshare >/dev/null 2>&1 || addgroup -S lucidshare 2>/dev/null || true
 
 exit 0

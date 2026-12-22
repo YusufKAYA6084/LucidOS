@@ -1,6 +1,6 @@
 auto lo
 iface lo inet loopback
 
-# Canlı modda kablolu ağ otomatik DHCP. Kalıcı ayar: setup-interfaces veya 'lucid' > Ağ
+# Live mode uses DHCP on eth0. Run setup-interfaces or 'lucid' -> Network to customize.
 auto eth0
 iface eth0 inet dhcp

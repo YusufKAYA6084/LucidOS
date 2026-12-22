@@ -1,5 +1,5 @@
 #!/bin/sh
-# LucidOS zram swap: zram start|stop|status
+# LucidOS zram swap helper: zram start|stop|restart|status
 . /usr/lib/lucidos/common.sh
 
 DEV=/dev/zram0
@@ -14,9 +14,9 @@ zram_start() {
 	[ -d "$SYS" ] || modprobe zram num_devices=1 || return 1
 	i=0
 	while [ ! -d "$SYS" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
-	[ -d "$SYS" ] || { echo "zram: cihaz oluşmadı" >&2; return 1; }
+	[ -d "$SYS" ] || { echo "zram: device did not appear" >&2; return 1; }
 
-	# mdev düğümü oluşturmadıysa elle oluştur
+	# Create device node manually if mdev didn't
 	i=0
 	while [ ! -b "$DEV" ] && [ $i -lt 20 ]; do sleep 0.1; i=$((i + 1)); done
 	if [ ! -b "$DEV" ]; then
@@ -44,7 +44,7 @@ zram_start() {
 	echo "${sizekb}K" > "$SYS/disksize" || return 1
 	mkswap "$DEV" >/dev/null || return 1
 	swapon -p "${ZRAM_PRIORITY:-100}" "$DEV" || return 1
-	lucid_log "zram swap etkin: $((sizekb / 1024)) MB, $(sed 's/.*\[\(.*\)\].*/\1/' "$SYS/comp_algorithm")"
+	lucid_log "zram swap enabled: $((sizekb / 1024)) MB, $(sed 's/.*\[\(.*\)\].*/\1/' "$SYS/comp_algorithm")"
 }
 
 zram_stop() {
@@ -55,14 +55,14 @@ zram_stop() {
 
 zram_status() {
 	if ! zram_active; then
-		echo "zram: kapalı"
+		echo "zram: inactive"
 		return 1
 	fi
 	awk -v algo="$(sed 's/.*\[\(.*\)\].*/\1/' "$SYS/comp_algorithm")" '
 		{ orig=$1; compr=$2; used=$3 }
 		END {
-			printf "zram: etkin (%s) veri %.0f MB -> %.0f MB bellek", algo, orig/1048576, used/1048576
-			if (compr > 0) printf ", oran %.1fx", orig/compr
+			printf "zram: active (%s) %.0f MB data -> %.0f MB RAM", algo, orig/1048576, used/1048576
+			if (compr > 0) printf ", ratio %.1fx", orig/compr
 			printf "\n"
 		}' "$SYS/mm_stat"
 }
@@ -72,5 +72,5 @@ case "${1:-}" in
 	stop) zram_stop ;;
 	restart) zram_stop; zram_start ;;
 	status) zram_status ;;
-	*) echo "kullanım: $0 start|stop|restart|status" >&2; exit 1 ;;
+	*) echo "usage: $0 start|stop|restart|status" >&2; exit 1 ;;
 esac

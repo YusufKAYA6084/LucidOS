@@ -1,7 +1,7 @@
 #!/sbin/openrc-run
 # shellcheck shell=sh
 
-description="LucidOS koruma servisi (batarya/UPS, termal, kapak)"
+description="LucidOS guard daemon (battery/UPS, thermal, lid)"
 
 supervisor=supervise-daemon
 command=/usr/libexec/lucidos/guard
@@ -17,7 +17,7 @@ depend() {
 }
 
 reload() {
-	ebegin "lucid-guard yapılandırması yeniden yükleniyor"
+	ebegin "Reloading lucid-guard configuration"
 	supervise-daemon "$RC_SVCNAME" --signal HUP
 	eend $?
 }

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# LucidOS ISO build betiği
-#   Alpine üzerinde: doğrudan derler
-#   Diğer Linux / WSL2 (Ubuntu, Debian): Alpine minirootfs chroot'u kurup içinde derler
+# LucidOS ISO and APK build script
+#   On Alpine: builds directly
+#   On other Linux / WSL2 (Ubuntu, Debian): sets up an Alpine minirootfs chroot
 #
-# Kullanım: sudo ./build.sh [iso|shell|clean]
+# Usage: sudo ./build.sh [iso|shell|clean]
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -11,27 +11,27 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 eval "$(tr -d '\r' < "$HERE/config/lucidos.conf")"
 
 log() { printf '\033[1;36m[lucidos]\033[0m %s\n' "$*"; }
-die() { printf '\033[1;31m[hata]\033[0m %s\n' "$*" >&2; exit 1; }
+die() { printf '\033[1;31m[error]\033[0m %s\n' "$*" >&2; exit 1; }
 
 CMD="${1:-iso}"
 CHROOT="$BUILD_ROOT/chroot"
 
-[ "$(id -u)" -eq 0 ] || die "root olarak çalıştırın: sudo ./build.sh $CMD"
+[ "$(id -u)" -eq 0 ] || die "run as root: sudo ./build.sh $CMD"
 
 case "$CMD" in
 	iso|shell|clean) ;;
 	-h|--help|help)
-		echo "Kullanım: sudo ./build.sh [iso|shell|clean]"
-		echo "  iso    ISO üretir (varsayılan) -> out/"
-		echo "  shell  build chroot'unda kabuk açar"
-		echo "  clean  build chroot'unu siler"
+		echo "Usage: sudo ./build.sh [iso|shell|clean]"
+		echo "  iso    build ISO and .apk packages into out/ (default)"
+		echo "  shell  open a shell in the build chroot"
+		echo "  clean  remove the build chroot"
 		exit 0 ;;
-	*) die "bilinmeyen komut: $CMD" ;;
+	*) die "unknown command: $CMD" ;;
 esac
 
-# --- Alpine üzerinde doğrudan çalış ---
+# --- Run directly on Alpine ---
 if [ -f /etc/alpine-release ] && [ "$CMD" = iso ]; then
-	log "Alpine $(cat /etc/alpine-release) tespit edildi, doğrudan derleniyor"
+	log "Alpine $(cat /etc/alpine-release) detected, building directly"
 	exec env LUCIDOS_SRC="$HERE" sh -c "tr -d '\r' < '$HERE/scripts/build-in-alpine.sh' > /tmp/lucid-build.sh && sh /tmp/lucid-build.sh"
 fi
 
@@ -45,7 +45,7 @@ umount_chroot() {
 
 if [ "$CMD" = clean ]; then
 	umount_chroot
-	log "$BUILD_ROOT siliniyor"
+	log "Removing $BUILD_ROOT"
 	rm -rf --one-file-system "$BUILD_ROOT"
 	exit 0
 fi
@@ -54,13 +54,13 @@ setup_chroot() {
 	mkdir -p "$BUILD_ROOT"
 	if [ ! -f "$CHROOT/etc/alpine-release" ]; then
 		local url="$ALPINE_MIRROR/v$ALPINE_BRANCH/releases/$ARCH/alpine-minirootfs-$ALPINE_RELEASE-$ARCH.tar.gz"
-		log "Alpine minirootfs indiriliyor: $url"
+		log "Downloading Alpine minirootfs: $url"
 		if command -v curl >/dev/null; then
 			curl -fL --retry 3 -o "$BUILD_ROOT/minirootfs.tar.gz" "$url"
 		elif command -v wget >/dev/null; then
 			wget -O "$BUILD_ROOT/minirootfs.tar.gz" "$url"
 		else
-			die "curl veya wget gerekli (sudo apt install curl)"
+			die "curl or wget is required (sudo apt install curl)"
 		fi
 		mkdir -p "$CHROOT"
 		tar -xzf "$BUILD_ROOT/minirootfs.tar.gz" -C "$CHROOT"
@@ -84,14 +84,14 @@ mount_chroot
 CHROOT_ENV=(/usr/bin/env -i HOME=/root TERM="${TERM:-xterm}" PATH=/usr/sbin:/usr/bin:/sbin:/bin LUCIDOS_SRC=/src)
 
 if [ "$CMD" = shell ]; then
-	log "chroot kabuğu (çıkmak için: exit)"
+	log "Opening chroot shell (type 'exit' to leave)"
 	chroot "$CHROOT" "${CHROOT_ENV[@]}" /bin/sh -l
 	exit 0
 fi
 
-log "Alpine chroot içinde derleme başlıyor"
+log "Building inside Alpine chroot"
 chroot "$CHROOT" "${CHROOT_ENV[@]}" /bin/sh -c \
 	"tr -d '\r' < /src/scripts/build-in-alpine.sh > /tmp/lucid-build.sh && sh /tmp/lucid-build.sh"
 
-log "Bitti. ISO: $HERE/out/"
+log "Done. Output: $HERE/out/"
 ls -lh "$HERE/out/" 2>/dev/null || true

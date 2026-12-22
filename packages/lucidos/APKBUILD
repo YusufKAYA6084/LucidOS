@@ -2,8 +2,8 @@
 pkgname=lucidos
 pkgver=0.1.0
 pkgrel=0
-pkgdesc="LucidOS temel sistemi: servisler, ayarlar ve lucid yönetim aracı"
-url="https://github.com/lucidos"
+pkgdesc="LucidOS base system: services, tuning defaults, and lucid management tool"
+url="https://github.com/YusufKAYA6084/LucidOS"
 arch="noarch"
 license="MIT"
 depends="
@@ -45,7 +45,7 @@ build() {
 package() {
 	cd "$startdir"/rootfs
 
-	# Windows/NTFS'ten gelen izinlere güvenme: hepsini açıkça ayarla
+	# Normalize permissions explicitly (source may come from NTFS/Windows)
 	find . -type d | while read -r d; do
 		install -d -m755 "$pkgdir/$d"
 	done
@@ -68,15 +68,15 @@ package() {
 
 	echo "$pkgver" > "$pkgdir"/etc/lucidos/version
 
-	# Depo imza anahtarı: kurulu sistem LucidOS paketlerine güvensin
-	if [ -n "$LUCIDOS_PUBKEY" ] && [ -f "$LUCIDOS_PUBKEY" ]; then
+	# Trust the repo signing key on installed systems
+	if [ -n "${LUCIDOS_PUBKEY:-}" ] && [ -f "$LUCIDOS_PUBKEY" ]; then
 		install -Dm644 "$LUCIDOS_PUBKEY" \
 			"$pkgdir"/etc/apk/keys/"${LUCIDOS_PUBKEY##*/}"
 	fi
 }
 
 _hw_4540s() {
-	pkgdesc="LucidOS donanım profili: HP ProBook 4540s (Ivy Bridge, HD 4000 / HD 7650M, RTL8111)"
+	pkgdesc="LucidOS hardware profile: HP ProBook 4540s (Ivy Bridge, HD 4000 / HD 7650M, RTL8111)"
 	depends="
 		$pkgname
 		intel-ucode
@@ -94,7 +94,7 @@ _hw_4540s() {
 }
 
 _hw_generic() {
-	pkgdesc="LucidOS donanım profili: genel eski PC (tüm firmware + mikrokod)"
+	pkgdesc="LucidOS hardware profile: generic x86_64 PC (full firmware + microcode)"
 	depends="
 		$pkgname
 		intel-ucode
@@ -104,6 +104,6 @@ _hw_generic() {
 	install -d "$subpkgdir"/etc/lucidos/hw.d
 	cat > "$subpkgdir"/etc/lucidos/hw.d/generic <<-EOF
 	HW_PROFILE=generic
-	HW_NAME="Genel x86_64 PC"
+	HW_NAME="Generic x86_64 PC"
 	EOF
 }

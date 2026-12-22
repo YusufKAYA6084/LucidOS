@@ -1,6 +1,6 @@
 #!/bin/sh
-# lucid - LucidOS yönetim aracı (CLI + dialog menüsü)
-# Argümansız çalıştırılırsa menü açılır. 'lucid help' komut listesini gösterir.
+# lucid - LucidOS management tool (CLI + dialog TUI)
+# Run with no arguments to open the menu, or 'lucid help' for commands.
 
 . /usr/lib/lucidos/common.sh
 
@@ -23,8 +23,8 @@ fi
 
 die()  { echo "${R}lucid:${N} $*" >&2; exit 1; }
 info() { echo "${C}==>${N} $*"; }
-warn() { echo "${Y}uyarı:${N} $*" >&2; }
-need_root() { [ "$(id -u)" -eq 0 ] || die "bu işlem root yetkisi gerektirir (doas lucid ...)"; }
+warn() { echo "${Y}warning:${N} $*" >&2; }
+need_root() { [ "$(id -u)" -eq 0 ] || die "this command requires root (doas lucid ...)"; }
 
 human_kb() {
 	awk -v k="$1" 'BEGIN {
@@ -34,8 +34,8 @@ human_kb() {
 }
 
 svc_state() {
-	[ -e "/etc/init.d/$1" ] || { echo "yok"; return; }
-	if rc-service "$1" status >/dev/null 2>&1; then echo "çalışıyor"; else echo "durdu"; fi
+	[ -e "/etc/init.d/$1" ] || { echo "missing"; return; }
+	if rc-service "$1" status >/dev/null 2>&1; then echo "running"; else echo "stopped"; fi
 }
 
 # ======================================================================= status
@@ -49,61 +49,61 @@ cmd_status() {
 	mt=$1; ma=$2; st=$3; sf=$4
 	mu=$((mt - ma)); su=$((st - sf))
 	up=$(awk '{s=int($1); d=int(s/86400); h=int(s%86400/3600); m=int(s%3600/60);
-		if (d) printf "%dg ", d; printf "%ds %ddk", h, m}' /proc/uptime)
+		if (d) printf "%dd ", d; printf "%dh %dm", h, m}' /proc/uptime)
 	load=$(cut -d' ' -f1-3 /proc/loadavg)
 	temp=$(cpu_temp)
 	ac=$(ac_online)
 	host=$(hostname)
 	ips=$(ip -4 addr show scope global 2>/dev/null |
 		awk '/inet / {sub(/\/.*/, "", $2); printf "%s%s %s", sep, $NF, $2; sep=", "}')
-	[ -n "$ips" ] || ips="ağ yok"
+	[ -n "$ips" ] || ips="none"
 
 	if cap=$(bat_capacity 2>/dev/null); then
 		bst=$(bat_status)
-		case "$ac" in 1) bat="%$cap (prizde)" ;; 0) bat="${Y}%$cap (BATARYADA)${N}" ;; *) bat="%$cap ($bst)" ;; esac
+		case "$ac" in 1) bat="${cap}% (AC)" ;; 0) bat="${Y}${cap}% (BATTERY)${N}" ;; *) bat="${cap}% ($bst)" ;; esac
 	else
-		bat="yok"
+		bat="none"
 	fi
 
 	if [ -n "$short" ]; then
-		echo " ${B}LucidOS $LUCID_VERSION${N} · $host · açık $up · yük $load"
-		echo " RAM $(human_kb $mu)/$(human_kb $mt) · swap $(human_kb $su) · CPU ${temp}°C · batarya $bat"
+		echo " ${B}LucidOS $LUCID_VERSION${N} · $host · up $up · load $load"
+		echo " RAM $(human_kb $mu)/$(human_kb $mt) · swap $(human_kb $su) · CPU ${temp}C · battery $bat"
 		echo " IP: $ips"
-		is_live && echo " ${Y}Canlı mod${N}: diske kurmak için ${B}setup-alpine${N}"
+		is_live && echo " ${Y}Live mode${N}: run ${B}setup-alpine${N} to install to disk"
 		echo
 		return 0
 	fi
 
 	echo "${B}LucidOS $LUCID_VERSION${N} ($(cat /etc/alpine-release 2>/dev/null | sed 's/^/Alpine /'))"
 	echo
-	echo "${B}Sistem${N}"
-	printf '  %-12s %s\n' "Makine" "$host ($(cat /sys/class/dmi/id/product_name 2>/dev/null || echo '?'))"
-	printf '  %-12s %s\n' "Çekirdek" "$(uname -r)"
-	printf '  %-12s %s\n' "Açık kalma" "$up"
-	printf '  %-12s %s\n' "Yük" "$load ($(grep -c ^processor /proc/cpuinfo) çekirdek)"
-	printf '  %-12s %s\n' "CPU sıcaklık" "${temp}°C"
-	printf '  %-12s %s\n' "Mod" "$(is_live && echo 'canlı (RAM)' || echo 'diske kurulu')"
+	echo "${B}System${N}"
+	printf '  %-12s %s\n' "Host" "$host ($(cat /sys/class/dmi/id/product_name 2>/dev/null || echo '?'))"
+	printf '  %-12s %s\n' "Kernel" "$(uname -r)"
+	printf '  %-12s %s\n' "Uptime" "$up"
+	printf '  %-12s %s\n' "Load" "$load ($(grep -c ^processor /proc/cpuinfo) cores)"
+	printf '  %-12s %s\n' "CPU temp" "${temp}C"
+	printf '  %-12s %s\n' "Mode" "$(is_live && echo 'live (RAM)' || echo 'installed')"
 	echo
-	echo "${B}Bellek${N}"
+	echo "${B}Memory${N}"
 	printf '  %-12s %s / %s\n' "RAM" "$(human_kb $mu)" "$(human_kb $mt)"
 	printf '  %-12s %s / %s\n' "Swap" "$(human_kb $su)" "$(human_kb $st)"
 	printf '  %-12s %s\n' "zram" "$(/usr/libexec/lucidos/zram status 2>/dev/null | sed 's/^zram: //')"
 	echo
-	echo "${B}Güç${N}"
-	case "$ac" in 1) printf '  %-12s %s\n' "AC" "prizde" ;; 0) printf '  %-12s %s\n' "AC" "${Y}kesik${N}" ;; esac
-	if [ "$bat" != yok ]; then
-		health=$(bat_health 2>/dev/null) && health=" · sağlık %$health"
-		printf '  %-12s %s\n' "Batarya" "$bat$health"
-		printf '  %-12s %s\n' "UPS kuralı" "%$BATTERY_SHUTDOWN_PCT altında kapan"
+	echo "${B}Power${N}"
+	case "$ac" in 1) printf '  %-12s %s\n' "AC" "online" ;; 0) printf '  %-12s %s\n' "AC" "${Y}offline${N}" ;; esac
+	if [ "$bat" != none ]; then
+		health=$(bat_health 2>/dev/null) && health=" · health ${health}%"
+		printf '  %-12s %s\n' "Battery" "$bat$health"
+		printf '  %-12s %s\n' "Shutdown at" "${BATTERY_SHUTDOWN_PCT}%"
 	fi
 	echo
-	echo "${B}Ağ${N}"
+	echo "${B}Network${N}"
 	printf '  %-12s %s\n' "IPv4" "$ips"
 	echo
-	echo "${B}Diskler${N}"
+	echo "${B}Storage${N}"
 	df -h 2>/dev/null | awk 'NR > 1 && $1 ~ /^\/dev\// {printf "  %-12s %5s / %-5s (%s) %s\n", $1, $3, $2, $5, $6}'
 	echo
-	echo "${B}Servisler${N}"
+	echo "${B}Services${N}"
 	for s in lucid-guard lucid-zram lucid-firewall sshd tlp smartd chronyd; do
 		printf '  %-14s %s\n' "$s" "$(svc_state "$s")"
 	done
@@ -127,7 +127,7 @@ apps_names() {
 app_load() {
 	APP_DESC=''; APP_PKGS=''; APP_SERVICES=''; APP_PORTS=''; APP_NOTES=''
 	unset -f app_post_install app_pre_remove 2>/dev/null
-	[ -r "$APPS_DIR/$1.app" ] || die "bilinmeyen uygulama: $1 (bkz. lucid apps list)"
+	[ -r "$APPS_DIR/$1.app" ] || die "unknown app: $1 (see: lucid apps list)"
 	# shellcheck disable=SC1090
 	. "$APPS_DIR/$1.app"
 }
@@ -140,10 +140,10 @@ app_installed() {
 app_install() {
 	local s
 	app_load "$1"
-	info "$1 kuruluyor: $APP_PKGS"
-	apk add $APP_PKGS || die "paket kurulumu başarısız. İnternet ve depo ayarlarını kontrol edin (setup-apkrepos -c -1)"
+	info "Installing $1: $APP_PKGS"
+	apk add $APP_PKGS || die "package install failed. Check network and repos (setup-apkrepos -c -1)"
 	if type app_post_install >/dev/null 2>&1; then
-		app_post_install || warn "kurulum sonrası yapılandırma hata verdi"
+		app_post_install || warn "post-install step failed"
 	fi
 	if [ -n "$APP_PORTS" ]; then
 		mkdir -p "$FW_DIR"
@@ -152,9 +152,9 @@ app_install() {
 	fi
 	for s in $APP_SERVICES; do
 		rc-update add "$s" default >/dev/null 2>&1
-		rc-service "$s" restart || warn "$s başlatılamadı (rc-service $s status / tail /var/log/messages)"
+		rc-service "$s" restart || warn "failed to start $s (check rc-service $s status / /var/log/messages)"
 	done
-	info "${G}$1 hazır.${N}"
+	info "${G}$1 is ready.${N}"
 	[ -n "$APP_NOTES" ] && printf '\n%s\n' "$APP_NOTES"
 	return 0
 }
@@ -162,7 +162,7 @@ app_install() {
 app_remove() {
 	local s
 	app_load "$1"
-	app_installed || die "$1 kurulu değil"
+	app_installed || die "$1 is not installed"
 	if type app_pre_remove >/dev/null 2>&1; then app_pre_remove; fi
 	for s in $APP_SERVICES; do
 		rc-service "$s" stop >/dev/null 2>&1
@@ -171,7 +171,7 @@ app_remove() {
 	rm -f "$FW_DIR/50-$1.ports"
 	fw_reload
 	apk del $APP_PKGS
-	info "$1 kaldırıldı (yapılandırma ve veri dosyaları korunur)"
+	info "Removed $1 (config and data files were kept)"
 }
 
 cmd_apps() {
@@ -181,37 +181,37 @@ cmd_apps() {
 	list|ls)
 		for n in $(apps_names); do
 			app_load "$n"
-			if app_installed; then st="${G}[kurulu]${N}"; else st="[      ]"; fi
+			if app_installed; then st="${G}[installed]${N}"; else st="[         ]"; fi
 			printf '  %s %-10s %s\n' "$st" "$n" "$APP_DESC"
 		done
 		;;
 	install|add)
 		need_root
-		[ -n "${1:-}" ] || die "kullanım: lucid apps install <ad>"
+		[ -n "${1:-}" ] || die "usage: lucid apps install <name>"
 		for n in "$@"; do app_install "$n"; done
 		;;
 	remove|del|rm)
 		need_root
-		[ -n "${1:-}" ] || die "kullanım: lucid apps remove <ad>"
+		[ -n "${1:-}" ] || die "usage: lucid apps remove <name>"
 		for n in "$@"; do app_remove "$n"; done
 		;;
 	info)
-		[ -n "${1:-}" ] || die "kullanım: lucid apps info <ad>"
+		[ -n "${1:-}" ] || die "usage: lucid apps info <name>"
 		app_load "$1"
 		echo "${B}$1${N} - $APP_DESC"
-		echo "  Paketler : $APP_PKGS"
-		echo "  Servisler: ${APP_SERVICES:-yok}"
-		echo "  Portlar  : $(printf '%s' "$APP_PORTS" | tr '\n' ',' | sed 's/,/, /g')"
-		echo "  Durum    : $(app_installed && echo kurulu || echo kurulu değil)"
+		echo "  Packages : $APP_PKGS"
+		echo "  Services : ${APP_SERVICES:-none}"
+		echo "  Ports    : $(printf '%s' "$APP_PORTS" | tr '\n' ',' | sed 's/,/, /g')"
+		echo "  Status   : $(app_installed && echo installed || echo 'not installed')"
 		[ -n "$APP_NOTES" ] && printf '\n%s\n' "$APP_NOTES"
 		;;
-	*) die "kullanım: lucid apps list|install|remove|info <ad>" ;;
+	*) die "usage: lucid apps list|install|remove|info <name>" ;;
 	esac
 }
 
 # ======================================================================= samba
 smb_require() {
-	command -v smbd >/dev/null 2>&1 || die "Samba kurulu değil: lucid apps install samba"
+	command -v smbd >/dev/null 2>&1 || die "Samba is not installed: lucid apps install samba"
 	[ -f "$SMB_SHARES" ] || : > "$SMB_SHARES"
 }
 
@@ -230,18 +230,18 @@ cmd_share() {
 	list|ls)
 		smb_require
 		awk '/^\[/ {name=$0} /path *=/ {sub(/.*= */, ""); printf "  %-16s %s\n", name, $0}' "$SMB_SHARES"
-		[ -s "$SMB_SHARES" ] || echo "  (paylaşım yok)  ->  lucid share add <ad> <dizin>"
+		[ -s "$SMB_SHARES" ] || echo "  (no shares)  ->  lucid share add <name> <path>"
 		;;
 	add)
 		need_root; smb_require
 		name=${1:-}; path=${2:-}
-		[ -n "$name" ] || die "kullanım: lucid share add <ad> [dizin] [--ro] [--guest]"
-		case "$name" in *[!A-Za-z0-9_-]*) die "paylaşım adı sadece harf, rakam, - ve _ içerebilir" ;; esac
+		[ -n "$name" ] || die "usage: lucid share add <name> [path] [--ro] [--guest]"
+		case "$name" in *[!A-Za-z0-9_-]*) die "share name may only contain letters, digits, - and _" ;; esac
 		[ -n "$path" ] && [ "${path#--}" = "$path" ] || path=/srv/$name
 		for a in "$@"; do
 			case "$a" in --ro) ro=yes ;; --guest) guest=yes ;; esac
 		done
-		smb_share_exists "$name" && die "'$name' zaten var"
+		smb_share_exists "$name" && die "'$name' already exists"
 		mkdir -p "$path"
 		chgrp lucidshare "$path" 2>/dev/null
 		if [ "$guest" = yes ]; then chmod 2777 "$path"; else chmod 2775 "$path"; fi
@@ -257,30 +257,30 @@ cmd_share() {
 			echo
 		} >> "$SMB_SHARES"
 		smb_reload
-		info "Paylaşım eklendi: \\\\$(hostname)\\$name -> $path"
-		[ "$guest" = yes ] || echo "   Kullanıcı ekleyin: lucid share user <kullanıcı>"
+		info "Share added: \\\\$(hostname)\\$name -> $path"
+		[ "$guest" = yes ] || echo "   Add a user with: lucid share user <username>"
 		;;
 	remove|rm|del)
 		need_root; smb_require
-		name=${1:-}; [ -n "$name" ] || die "kullanım: lucid share remove <ad>"
-		smb_share_exists "$name" || die "'$name' bulunamadı"
+		name=${1:-}; [ -n "$name" ] || die "usage: lucid share remove <name>"
+		smb_share_exists "$name" || die "'$name' not found"
 		awk -v n="[$name]" '
 			/^\[/ { skip = (tolower($0) == tolower(n)) }
 			!skip' "$SMB_SHARES" > "$SMB_SHARES.tmp" && mv "$SMB_SHARES.tmp" "$SMB_SHARES"
 		smb_reload
-		info "'$name' kaldırıldı (dizin ve veriler silinmedi)"
+		info "Removed '$name' (directory and data were kept)"
 		;;
 	user)
 		need_root; smb_require
-		u=${1:-}; [ -n "$u" ] || die "kullanım: lucid share user <kullanıcı>"
+		u=${1:-}; [ -n "$u" ] || die "usage: lucid share user <username>"
 		if ! id "$u" >/dev/null 2>&1; then
-			adduser -D -H -s /sbin/nologin "$u" || die "kullanıcı oluşturulamadı"
-			info "sistem kullanıcısı oluşturuldu (giriş kapalı): $u"
+			adduser -D -H -s /sbin/nologin "$u" || die "could not create user"
+			info "created system user (no shell): $u"
 		fi
 		addgroup "$u" lucidshare 2>/dev/null
 		smbpasswd -a "$u"
 		;;
-	*) die "kullanım: lucid share list|add|remove|user" ;;
+	*) die "usage: lucid share list|add|remove|user" ;;
 	esac
 }
 
@@ -290,42 +290,42 @@ cmd_export() {
 	[ $# -gt 0 ] && shift
 	case "$sub" in
 	list|ls)
-		grep -v '^[[:space:]]*#' /etc/exports 2>/dev/null | grep . | sed 's/^/  /' || echo "  (dışa aktarım yok)"
+		grep -v '^[[:space:]]*#' /etc/exports 2>/dev/null | grep . | sed 's/^/  /' || echo "  (no exports)"
 		;;
 	add)
 		need_root
-		command -v exportfs >/dev/null 2>&1 || die "NFS kurulu değil: lucid apps install nfs"
+		command -v exportfs >/dev/null 2>&1 || die "NFS is not installed: lucid apps install nfs"
 		path=${1:-}; net=${2:-}; mode=${3:-rw}
-		[ -n "$path" ] && [ -n "$net" ] || die "kullanım: lucid export add <dizin> <ağ/ör. 192.168.1.0/24> [rw|ro]"
-		case "$mode" in rw|ro) ;; *) die "mod rw veya ro olmalı" ;; esac
+		[ -n "$path" ] && [ -n "$net" ] || die "usage: lucid export add <path> <cidr, e.g. 192.168.1.0/24> [rw|ro]"
+		case "$mode" in rw|ro) ;; *) die "mode must be rw or ro" ;; esac
 		mkdir -p "$path"
-		awk -v p="$path" '$1 == p {f=1} END {exit !f}' /etc/exports 2>/dev/null && die "$path zaten dışa aktarılıyor"
+		awk -v p="$path" '$1 == p {f=1} END {exit !f}' /etc/exports 2>/dev/null && die "$path is already exported"
 		echo "$path $net($mode,sync,no_subtree_check,root_squash)" >> /etc/exports
 		exportfs -ra
 		info "NFS: $path -> $net ($mode)"
 		;;
 	remove|rm|del)
 		need_root
-		path=${1:-}; [ -n "$path" ] || die "kullanım: lucid export remove <dizin>"
+		path=${1:-}; [ -n "$path" ] || die "usage: lucid export remove <path>"
 		awk -v p="$path" '$1 != p' /etc/exports > /etc/exports.tmp && mv /etc/exports.tmp /etc/exports
 		command -v exportfs >/dev/null 2>&1 && exportfs -ra
-		info "$path kaldırıldı"
+		info "Removed $path"
 		;;
-	*) die "kullanım: lucid export list|add|remove" ;;
+	*) die "usage: lucid export list|add|remove" ;;
 	esac
 }
 
 # ======================================================================= firewall
 fw_reload() {
 	if is_yes "$FIREWALL_ENABLE"; then
-		/usr/libexec/lucidos/firewall apply || warn "güvenlik duvarı kuralları yüklenemedi"
+		/usr/libexec/lucidos/firewall apply || warn "failed to load firewall rules"
 	fi
 	return 0
 }
 
 fw_valid() {
-	case "$1" in tcp|udp) ;; *) die "protokol tcp veya udp olmalı" ;; esac
-	case "$2" in ''|*[!0-9-]*) die "geçersiz port: $2" ;; esac
+	case "$1" in tcp|udp) ;; *) die "protocol must be tcp or udp" ;; esac
+	case "$2" in ''|*[!0-9-]*) die "invalid port: $2" ;; esac
 }
 
 cmd_fw() {
@@ -333,7 +333,7 @@ cmd_fw() {
 	[ $# -gt 0 ] && shift
 	case "$sub" in
 	list|ls)
-		echo "Güvenlik duvarı: $(is_yes "$FIREWALL_ENABLE" && echo "${G}açık${N}" || echo "${Y}kapalı${N}")  (ping: $FIREWALL_ALLOW_PING)"
+		echo "Firewall: $(is_yes "$FIREWALL_ENABLE" && echo "${G}enabled${N}" || echo "${Y}disabled${N}")  (ping: $FIREWALL_ALLOW_PING)"
 		for f in "$FW_DIR"/*.ports; do
 			[ -e "$f" ] || continue
 			grep -v '^[[:space:]]*#' "$f" | grep . | sed "s|^|  |; s|\$|   (${f##*/})|"
@@ -342,19 +342,19 @@ cmd_fw() {
 	allow)
 		need_root; fw_valid "${1:-}" "${2:-}"
 		echo "$1 $2${3:+ $3}" >> "$FW_CUSTOM"
-		fw_reload; info "izin verildi: $1 $2${3:+ (kaynak $3)}"
+		fw_reload; info "allowed: $1 $2${3:+ (from $3)}"
 		;;
 	deny|remove)
 		need_root; fw_valid "${1:-}" "${2:-}"
-		[ -f "$FW_CUSTOM" ] || die "özel kural yok"
+		[ -f "$FW_CUSTOM" ] || die "no custom rules"
 		awk -v p="$1" -v n="$2" '!($1 == p && $2 == n)' "$FW_CUSTOM" > "$FW_CUSTOM.tmp" && mv "$FW_CUSTOM.tmp" "$FW_CUSTOM"
-		fw_reload; info "kaldırıldı: $1 $2"
+		fw_reload; info "removed: $1 $2"
 		;;
-	on)  need_root; conf_set FIREWALL_ENABLE yes; FIREWALL_ENABLE=yes; fw_reload; info "güvenlik duvarı açıldı" ;;
-	off) need_root; conf_set FIREWALL_ENABLE no; /usr/libexec/lucidos/firewall flush; warn "güvenlik duvarı kapatıldı" ;;
-	reload) need_root; fw_reload; info "yeniden yüklendi" ;;
+	on)  need_root; conf_set FIREWALL_ENABLE yes; FIREWALL_ENABLE=yes; fw_reload; info "firewall enabled" ;;
+	off) need_root; conf_set FIREWALL_ENABLE no; /usr/libexec/lucidos/firewall flush; warn "firewall disabled" ;;
+	reload) need_root; fw_reload; info "reloaded" ;;
 	show|status) need_root; /usr/libexec/lucidos/firewall show ;;
-	*) die "kullanım: lucid fw list|allow|deny|on|off|reload|show" ;;
+	*) die "usage: lucid fw list|allow|deny|on|off|reload|show" ;;
 	esac
 }
 
@@ -364,32 +364,32 @@ cmd_power() {
 	[ $# -gt 0 ] && shift
 	case "$sub" in
 	show)
-		echo "${B}Güç durumu${N}"
-		printf '  %-22s %s\n' "AC adaptör" "$(case $(ac_online) in 1) echo prizde;; 0) echo kesik;; *) echo bilinmiyor;; esac)"
+		echo "${B}Power status${N}"
+		printf '  %-22s %s\n' "AC adapter" "$(case $(ac_online) in 1) echo online;; 0) echo offline;; *) echo unknown;; esac)"
 		if b=$(bat_dir); then
-			printf '  %-22s %s\n' "Batarya" "%$(bat_capacity) ($(bat_status))"
-			printf '  %-22s %s\n' "Batarya sağlığı" "%$(bat_health 2>/dev/null || echo '?') (tasarım kapasitesine göre)"
-			[ -r "$b/cycle_count" ] && printf '  %-22s %s\n' "Şarj döngüsü" "$(cat "$b/cycle_count")"
+			printf '  %-22s %s\n' "Battery" "$(bat_capacity)% ($(bat_status))"
+			printf '  %-22s %s\n' "Battery health" "$(bat_health 2>/dev/null || echo '?')% (vs design)"
+			[ -r "$b/cycle_count" ] && printf '  %-22s %s\n' "Cycle count" "$(cat "$b/cycle_count")"
 		else
-			printf '  %-22s %s\n' "Batarya" "yok (UPS koruması devre dışı)"
+			printf '  %-22s %s\n' "Battery" "none (UPS guard inactive)"
 		fi
-		printf '  %-22s %s\n' "CPU sıcaklığı" "$(cpu_temp)°C"
-		printf '  %-22s %s\n' "Kapak" "$(lid_state)"
+		printf '  %-22s %s\n' "CPU temp" "$(cpu_temp)C"
+		printf '  %-22s %s\n' "Lid" "$(lid_state)"
 		echo
-		echo "${B}Ayarlar${N}  (lucid power set <anahtar> <değer>)"
-		printf '  %-22s %s\n' "battery-warn" "%$BATTERY_WARN_PCT"
-		printf '  %-22s %s\n' "battery-shutdown" "%$BATTERY_SHUTDOWN_PCT"
-		printf '  %-22s %s\n' "battery-minutes" "$BATTERY_MAX_MINUTES dk (0=kapalı)"
+		echo "${B}Settings${N}  (lucid power set <key> <value>)"
+		printf '  %-22s %s\n' "battery-warn" "${BATTERY_WARN_PCT}%"
+		printf '  %-22s %s\n' "battery-shutdown" "${BATTERY_SHUTDOWN_PCT}%"
+		printf '  %-22s %s\n' "battery-minutes" "$BATTERY_MAX_MINUTES min (0=off)"
 		printf '  %-22s %s\n' "lid" "$LID_ACTION"
-		printf '  %-22s %s\n' "temp-warn" "${TEMP_WARN}°C"
-		printf '  %-22s %s\n' "temp-crit" "${TEMP_CRIT}°C"
-		printf '  %-22s %s\n' "zram-percent" "%$ZRAM_PERCENT"
+		printf '  %-22s %s\n' "temp-warn" "${TEMP_WARN}C"
+		printf '  %-22s %s\n' "temp-crit" "${TEMP_CRIT}C"
+		printf '  %-22s %s\n' "zram-percent" "${ZRAM_PERCENT}%"
 		printf '  %-22s %s\n' "wol" "$WOL_ENABLE"
 		;;
 	set)
 		need_root
 		key=${1:-}; val=${2:-}
-		[ -n "$key" ] && [ -n "$val" ] || die "kullanım: lucid power set <anahtar> <değer>"
+		[ -n "$key" ] && [ -n "$val" ] || die "usage: lucid power set <key> <value>"
 		case "$key" in
 		battery-warn)     var=BATTERY_WARN_PCT ;;
 		battery-shutdown) var=BATTERY_SHUTDOWN_PCT ;;
@@ -398,15 +398,15 @@ cmd_power() {
 		temp-crit)        var=TEMP_CRIT ;;
 		zram-percent)     var=ZRAM_PERCENT ;;
 		lid)
-			case "$val" in backlight-off|ignore) ;; *) die "lid: backlight-off veya ignore" ;; esac
+			case "$val" in backlight-off|ignore) ;; *) die "lid must be backlight-off or ignore" ;; esac
 			var=LID_ACTION ;;
 		wol)
-			case "$val" in yes|no) ;; *) die "wol: yes veya no" ;; esac
+			case "$val" in yes|no) ;; *) die "wol must be yes or no" ;; esac
 			var=WOL_ENABLE ;;
-		*) die "bilinmeyen anahtar: $key" ;;
+		*) die "unknown key: $key" ;;
 		esac
-		case "$var" in LID_ACTION|WOL_ENABLE) ;; *) is_num "$val" || die "sayı bekleniyor: $val" ;; esac
-		if [ "$var" = BATTERY_SHUTDOWN_PCT ] && [ "$val" -lt 5 ]; then die "%5'ten düşük kapanma eşiği önerilmez"; fi
+		case "$var" in LID_ACTION|WOL_ENABLE) ;; *) is_num "$val" || die "expected a number: $val" ;; esac
+		if [ "$var" = BATTERY_SHUTDOWN_PCT ] && [ "$val" -lt 5 ]; then die "shutdown threshold below 5% is not recommended"; fi
 		conf_set "$var" "$val"
 		case "$var" in
 		ZRAM_PERCENT) rc-service lucid-zram restart ;;
@@ -415,27 +415,27 @@ cmd_power() {
 		esac
 		info "$key = $val"
 		;;
-	*) die "kullanım: lucid power [show|set <anahtar> <değer>]" ;;
+	*) die "usage: lucid power [show|set <key> <value>]" ;;
 	esac
 }
 
 # ======================================================================= disks
 cmd_disks() {
 	local d dev
-	echo "${B}Blok aygıtları${N}"
+	echo "${B}Block devices${N}"
 	lsblk -o NAME,SIZE,TYPE,ROTA,FSTYPE,MOUNTPOINT,MODEL 2>/dev/null | sed 's/^/  /' || cat /proc/partitions
 	echo
 	if [ "$(id -u)" -ne 0 ]; then
-		warn "SMART bilgisi için root gerekli"
+		warn "run as root for SMART health data"
 		return 0
 	fi
 	command -v smartctl >/dev/null 2>&1 || return 0
-	echo "${B}SMART sağlığı${N}"
+	echo "${B}SMART health${N}"
 	for d in /sys/block/sd* /sys/block/nvme*n*; do
 		[ -e "$d" ] || continue
 		dev=/dev/${d##*/}
 		echo "  ${B}$dev${N} $(cat "$d/device/model" 2>/dev/null)"
-		smartctl -H "$dev" 2>/dev/null | awk -F: '/overall-health|Health Status/ {gsub(/^ +/, "", $2); print "    Sağlık:", $2}'
+		smartctl -H "$dev" 2>/dev/null | awk -F: '/overall-health|Health Status/ {gsub(/^ +/, "", $2); print "    Health:", $2}'
 		smartctl -A "$dev" 2>/dev/null | awk '
 			$2 ~ /^(Reallocated_Sector_Ct|Current_Pending_Sector|Offline_Uncorrectable|Power_On_Hours|Temperature_Celsius|Load_Cycle_Count)$/ {
 				printf "    %-24s %s\n", $2, $10 }'
@@ -461,38 +461,38 @@ cmd_ssh() {
 			for k in /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys; do
 				[ -s "$k" ] && keys=1
 			done
-			[ "$keys" = 1 ] || [ "${2:-}" = --force ] || die "hiç authorized_keys yok; kilitlenmemek için önce anahtar ekleyin (zorlamak: --force)"
+			[ "$keys" = 1 ] || [ "${2:-}" = --force ] || die "no authorized_keys found; add a key first to avoid lockout (or pass --force)"
 			echo "PasswordAuthentication no" > "$SSH_DROPIN_DIR/60-lucidos-auth.conf"
 			;;
-		*) die "kullanım: lucid ssh password on|off" ;;
+		*) die "usage: lucid ssh password on|off" ;;
 		esac
-		sshd -t || die "sshd yapılandırması hatalı"
+		sshd -t || die "sshd configuration test failed"
 		rc-service sshd reload >/dev/null 2>&1 || rc-service sshd restart
-		info "şifre ile giriş: $1"
+		info "password authentication: $1"
 		;;
 	port)
 		need_root
-		is_num "${1:-}" || die "kullanım: lucid ssh port <numara>"
+		is_num "${1:-}" || die "usage: lucid ssh port <number>"
 		echo "Port $1" > "$SSH_DROPIN_DIR/60-lucidos-port.conf"
-		sshd -t || die "sshd yapılandırması hatalı"
+		sshd -t || die "sshd configuration test failed"
 		printf '# SSH\ntcp %s\n' "$1" > "$FW_DIR/00-ssh.ports"
 		fw_reload
 		rc-service sshd restart
-		info "SSH portu: $1 (güvenlik duvarı güncellendi)"
+		info "SSH port set to $1 (firewall updated)"
 		;;
-	*) die "kullanım: lucid ssh status|password on|off|port <n>" ;;
+	*) die "usage: lucid ssh status|password on|off|port <n>" ;;
 	esac
 }
 
-# ======================================================================= diğer
+# ======================================================================= misc
 cmd_update() {
 	need_root
-	info "Paket listesi güncelleniyor"
-	apk update || die "depolara ulaşılamadı"
-	info "Sistem yükseltiliyor"
+	info "Refreshing package index"
+	apk update || die "could not reach repositories"
+	info "Upgrading packages"
 	apk upgrade
 	if is_live; then
-		warn "canlı moddasınız; değişiklikler yeniden başlatınca kaybolur"
+		warn "running in live mode; changes will not persist across reboot"
 	fi
 }
 
@@ -504,45 +504,45 @@ cmd_net() {
 cmd_hostname() {
 	need_root
 	[ -n "${1:-}" ] || { hostname; return 0; }
-	setup-hostname "$1" && hostname -F /etc/hostname && info "makine adı: $1"
+	setup-hostname "$1" && hostname -F /etc/hostname && info "hostname: $1"
 }
 
 cmd_install() {
 	need_root
-	is_live || die "sistem zaten diske kurulu"
+	is_live || die "system is already installed to disk"
 	exec setup-alpine
 }
 
 cmd_help() {
 	cat <<EOF
-${B}lucid${N} - LucidOS $LUCID_VERSION yönetim aracı
+${B}lucid${N} - LucidOS $LUCID_VERSION management tool
 
-  lucid                         Menüyü aç
-  lucid status [--short]        Sistem durumu
-  lucid apps list               Uygulamalar (NAS, medya, self-hosting)
-  lucid apps install <ad>       Uygulama kur (paket + servis + güvenlik duvarı)
-  lucid apps remove <ad>        Uygulama kaldır
-  lucid apps info <ad>          Uygulama ayrıntıları
-  lucid share list|add|remove|user   Samba paylaşımları
-        add <ad> [dizin] [--ro] [--guest]
-  lucid export list|add|remove  NFS dışa aktarımları
-        add <dizin> <ağ> [rw|ro]
+  lucid                         Open menu
+  lucid status [--short]        System status
+  lucid apps list               List app modules
+  lucid apps install <name>     Install app (packages + service + firewall)
+  lucid apps remove <name>      Remove app
+  lucid apps info <name>        Show app details
+  lucid share list|add|remove|user   Manage Samba shares
+        add <name> [path] [--ro] [--guest]
+  lucid export list|add|remove  Manage NFS exports
+        add <path> <cidr> [rw|ro]
   lucid fw list|allow|deny|on|off|reload|show
-        allow <tcp|udp> <port> [kaynak-ağ]
-  lucid power [show]            Batarya (UPS), sıcaklık, kapak
-  lucid power set <anahtar> <değer>
+        allow <tcp|udp> <port> [source-cidr]
+  lucid power [show]            Battery (UPS), thermal, lid status
+  lucid power set <key> <value>
         battery-warn | battery-shutdown | battery-minutes | lid | temp-warn | temp-crit | zram-percent | wol
-  lucid disks                   Diskler ve SMART sağlığı
+  lucid disks                   Block devices and SMART health
   lucid ssh status|password on|off|port <n>
-  lucid net                     Ağ arayüzlerini yapılandır
-  lucid hostname [ad]           Makine adı
-  lucid update                  Sistemi güncelle
-  lucid install                 Canlı sistemden diske kur (setup-alpine)
+  lucid net                     Configure network interfaces
+  lucid hostname [name]         Show or set hostname
+  lucid update                  Update system packages
+  lucid install                 Install live system to disk (setup-alpine)
 EOF
 }
 
 # ======================================================================= TUI
-BACKTITLE="LucidOS $LUCID_VERSION - eski donanım, yeni görev"
+BACKTITLE="LucidOS $LUCID_VERSION"
 
 dlg() { dialog --backtitle "$BACKTITLE" "$@" 3>&1 1>&2 2>&3; }
 
@@ -551,14 +551,14 @@ show_out() {
 	shift
 	tmp=$(mktemp)
 	NO_COLOR=1 "$@" > "$tmp" 2>&1
-	dialog --backtitle "$BACKTITLE" --title "$title" --exit-label "Geri" --textbox "$tmp" 0 0
+	dialog --backtitle "$BACKTITLE" --title "$title" --exit-label "Back" --textbox "$tmp" 0 0
 	rm -f "$tmp"
 }
 
 term_run() {
 	clear
 	"$@"
-	printf '\n[Enter] ile menüye dön...'
+	printf '\nPress [Enter] to return to menu...'
 	read -r _
 }
 
@@ -570,8 +570,8 @@ menu_apps() {
 		if app_installed; then has=on; else has=off; fi
 		set -- "$@" "$n" "$APP_DESC" "$has"
 	done
-	sel=$(dlg --title "Uygulamalar" --ok-label "Uygula" --cancel-label "Geri" \
-		--checklist "Kurmak istediklerinizi işaretleyin, kaldırmak istediklerinizin işaretini kaldırın (Boşluk = seç):" \
+	sel=$(dlg --title "Apps" --ok-label "Apply" --cancel-label "Back" \
+		--checklist "Check to install, uncheck to remove (Space to toggle):" \
 		20 78 10 "$@") || return 0
 	sel=" $(echo "$sel" | tr -d '"') "
 	for n in $(apps_names); do
@@ -581,7 +581,7 @@ menu_apps() {
 		if [ "$want" = 1 ] && [ "$has" = 0 ]; then
 			term_run "$LUCID_BIN" apps install "$n"
 		elif [ "$want" = 0 ] && [ "$has" = 1 ]; then
-			dlg --title "Onay" --yesno "$n kaldırılsın mı?\n(veri ve ayar dosyaları korunur)" 8 50 &&
+			dlg --title "Confirm" --yesno "Remove $n?\n(config and data files are kept)" 8 50 &&
 				term_run "$LUCID_BIN" apps remove "$n"
 		fi
 	done
@@ -590,28 +590,28 @@ menu_apps() {
 menu_share() {
 	local c name path flags
 	while :; do
-		c=$(dlg --title "Samba paylaşımları" --cancel-label "Geri" --menu "" 14 60 5 \
-			list "Paylaşımları göster" \
-			add "Paylaşım ekle" \
-			remove "Paylaşım kaldır" \
-			user "Samba kullanıcısı ekle / şifre değiştir") || return 0
+		c=$(dlg --title "Samba shares" --cancel-label "Back" --menu "" 14 60 5 \
+			list "List shares" \
+			add "Add share" \
+			remove "Remove share" \
+			user "Add Samba user / change password") || return 0
 		case "$c" in
-		list) show_out "Paylaşımlar" "$LUCID_BIN" share list ;;
+		list) show_out "Shares" "$LUCID_BIN" share list ;;
 		add)
-			name=$(dlg --inputbox "Paylaşım adı (ör. arsiv):" 8 50) || continue
+			name=$(dlg --inputbox "Share name (e.g. archive):" 8 50) || continue
 			[ -n "$name" ] || continue
-			path=$(dlg --inputbox "Dizin:" 8 60 "/srv/$name") || continue
+			path=$(dlg --inputbox "Directory:" 8 60 "/srv/$name") || continue
 			flags=""
-			dlg --yesno "Salt okunur olsun mu?" 6 40 && flags="$flags --ro"
-			dlg --defaultno --yesno "Misafir (şifresiz) erişim açılsın mı?" 6 50 && flags="$flags --guest"
+			dlg --yesno "Read-only?" 6 40 && flags="$flags --ro"
+			dlg --defaultno --yesno "Allow guest (passwordless) access?" 6 50 && flags="$flags --guest"
 			term_run "$LUCID_BIN" share add "$name" "$path" $flags
 			;;
 		remove)
-			name=$(dlg --inputbox "Kaldırılacak paylaşım adı:" 8 50) || continue
+			name=$(dlg --inputbox "Share name to remove:" 8 50) || continue
 			[ -n "$name" ] && term_run "$LUCID_BIN" share remove "$name"
 			;;
 		user)
-			name=$(dlg --inputbox "Kullanıcı adı:" 8 50) || continue
+			name=$(dlg --inputbox "Username:" 8 50) || continue
 			[ -n "$name" ] && term_run "$LUCID_BIN" share user "$name"
 			;;
 		esac
@@ -621,21 +621,21 @@ menu_share() {
 menu_nfs() {
 	local c path net mode
 	while :; do
-		c=$(dlg --title "NFS" --cancel-label "Geri" --menu "" 13 60 4 \
-			list "Dışa aktarımları göster" \
-			add "Dizin dışa aktar" \
-			remove "Dışa aktarımı kaldır") || return 0
+		c=$(dlg --title "NFS" --cancel-label "Back" --menu "" 13 60 4 \
+			list "List exports" \
+			add "Export directory" \
+			remove "Remove export") || return 0
 		case "$c" in
 		list) show_out "NFS" "$LUCID_BIN" export list ;;
 		add)
-			path=$(dlg --inputbox "Dizin:" 8 60 "/srv/nfs") || continue
-			net=$(dlg --inputbox "İzinli ağ:" 8 60 "192.168.1.0/24") || continue
+			path=$(dlg --inputbox "Directory:" 8 60 "/srv/nfs") || continue
+			net=$(dlg --inputbox "Allowed network (CIDR):" 8 60 "192.168.1.0/24") || continue
 			mode=rw
-			dlg --defaultno --yesno "Salt okunur olsun mu?" 6 40 && mode=ro
+			dlg --defaultno --yesno "Read-only?" 6 40 && mode=ro
 			term_run "$LUCID_BIN" export add "$path" "$net" "$mode"
 			;;
 		remove)
-			path=$(dlg --inputbox "Kaldırılacak dizin:" 8 60) || continue
+			path=$(dlg --inputbox "Directory to remove:" 8 60) || continue
 			[ -n "$path" ] && term_run "$LUCID_BIN" export remove "$path"
 			;;
 		esac
@@ -645,19 +645,19 @@ menu_nfs() {
 menu_fw() {
 	local c proto port src
 	while :; do
-		c=$(dlg --title "Güvenlik duvarı" --cancel-label "Geri" --menu "" 15 60 6 \
-			list "İzinli portlar" \
-			allow "Port aç" \
-			deny "Port kapat (özel kurallar)" \
-			on "Güvenlik duvarını aç" \
-			off "Güvenlik duvarını kapat") || return 0
+		c=$(dlg --title "Firewall" --cancel-label "Back" --menu "" 15 60 6 \
+			list "List allowed ports" \
+			allow "Allow port" \
+			deny "Remove custom port rule" \
+			on "Enable firewall" \
+			off "Disable firewall") || return 0
 		case "$c" in
-		list) show_out "İzinli portlar" "$LUCID_BIN" fw list ;;
+		list) show_out "Allowed ports" "$LUCID_BIN" fw list ;;
 		allow|deny)
-			proto=$(dlg --radiolist "Protokol:" 10 40 2 tcp TCP on udp UDP off) || continue
-			port=$(dlg --inputbox "Port veya aralık (ör. 8080 veya 6000-6010):" 8 50) || continue
+			proto=$(dlg --radiolist "Protocol:" 10 40 2 tcp TCP on udp UDP off) || continue
+			port=$(dlg --inputbox "Port or range (e.g. 8080 or 6000-6010):" 8 50) || continue
 			src=""
-			[ "$c" = allow ] && { src=$(dlg --inputbox "Sadece bu ağdan (boş = herkes):" 8 50) || continue; }
+			[ "$c" = allow ] && { src=$(dlg --inputbox "Source CIDR (blank = any):" 8 50) || continue; }
 			term_run "$LUCID_BIN" fw "$c" "$proto" "$port" $src
 			;;
 		on|off) term_run "$LUCID_BIN" fw "$c" ;;
@@ -669,25 +669,25 @@ menu_power() {
 	local c val
 	while :; do
 		lucid_load_conf
-		c=$(dlg --title "Güç, batarya (UPS) ve kapak" --cancel-label "Geri" --menu "" 18 70 9 \
-			show "Durumu göster" \
-			battery-shutdown "Kapanma eşiği: %$BATTERY_SHUTDOWN_PCT" \
-			battery-warn "Uyarı eşiği: %$BATTERY_WARN_PCT" \
-			battery-minutes "Kesintide en fazla: $BATTERY_MAX_MINUTES dk (0=kapalı)" \
-			lid "Kapak kapanınca: $LID_ACTION" \
-			temp-crit "Kritik sıcaklık: ${TEMP_CRIT}°C" \
-			zram-percent "zram boyutu: RAM'in %$ZRAM_PERCENT" \
+		c=$(dlg --title "Power, battery (UPS) and lid" --cancel-label "Back" --menu "" 18 70 9 \
+			show "Show status" \
+			battery-shutdown "Shutdown threshold: ${BATTERY_SHUTDOWN_PCT}%" \
+			battery-warn "Warning threshold: ${BATTERY_WARN_PCT}%" \
+			battery-minutes "Max minutes on battery: $BATTERY_MAX_MINUTES (0=off)" \
+			lid "Lid close action: $LID_ACTION" \
+			temp-crit "Critical temperature: ${TEMP_CRIT}C" \
+			zram-percent "zram size: ${ZRAM_PERCENT}% of RAM" \
 			wol "Wake-on-LAN: $WOL_ENABLE") || return 0
 		case "$c" in
-		show) show_out "Güç" "$LUCID_BIN" power show; continue ;;
+		show) show_out "Power" "$LUCID_BIN" power show; continue ;;
 		lid)
-			val=$(dlg --radiolist "Kapak kapanınca:" 10 60 2 \
-				backlight-off "Ekran ışığını kapat, çalışmaya devam et" on \
-				ignore "Hiçbir şey yapma" off) || continue ;;
+			val=$(dlg --radiolist "On lid close:" 10 60 2 \
+				backlight-off "Turn off backlight, keep running" on \
+				ignore "Do nothing" off) || continue ;;
 		wol)
-			val=$(dlg --radiolist "Wake-on-LAN:" 10 50 2 yes "Açık" on no "Kapalı" off) || continue ;;
+			val=$(dlg --radiolist "Wake-on-LAN:" 10 50 2 yes "Enabled" on no "Disabled" off) || continue ;;
 		*)
-			val=$(dlg --inputbox "Yeni değer ($c):" 8 50) || continue ;;
+			val=$(dlg --inputbox "New value for $c:" 8 50) || continue ;;
 		esac
 		[ -n "$val" ] && term_run "$LUCID_BIN" power set "$c" "$val"
 	done
@@ -696,17 +696,17 @@ menu_power() {
 menu_ssh() {
 	local c port
 	while :; do
-		c=$(dlg --title "SSH" --cancel-label "Geri" --menu "" 13 60 4 \
-			status "Durum" \
-			pw-off "Şifre ile girişi kapat (sadece anahtar)" \
-			pw-on "Şifre ile girişi aç" \
-			port "Portu değiştir") || return 0
+		c=$(dlg --title "SSH" --cancel-label "Back" --menu "" 13 60 4 \
+			status "Status" \
+			pw-off "Disable password auth (key-only)" \
+			pw-on "Enable password auth" \
+			port "Change port") || return 0
 		case "$c" in
 		status) show_out "SSH" "$LUCID_BIN" ssh status ;;
 		pw-off) term_run "$LUCID_BIN" ssh password off ;;
 		pw-on)  term_run "$LUCID_BIN" ssh password on ;;
 		port)
-			port=$(dlg --inputbox "Yeni SSH portu:" 8 40 22) || continue
+			port=$(dlg --inputbox "New SSH port:" 8 40 22) || continue
 			[ -n "$port" ] && term_run "$LUCID_BIN" ssh port "$port"
 			;;
 		esac
@@ -715,30 +715,30 @@ menu_ssh() {
 
 cmd_menu() {
 	local c
-	command -v dialog >/dev/null 2>&1 || die "dialog kurulu değil (apk add dialog) - 'lucid help' ile CLI kullanın"
+	command -v dialog >/dev/null 2>&1 || die "dialog is not installed (apk add dialog) - use 'lucid help' for CLI"
 	need_root
 	while :; do
 		set -- \
-			status "Sistem durumu" \
-			apps "Uygulamalar (NAS, medya, self-hosting)" \
-			share "Samba paylaşımları" \
-			nfs "NFS dışa aktarımları" \
-			fw "Güvenlik duvarı" \
-			power "Güç, batarya (UPS) ve kapak" \
-			disks "Diskler ve SMART sağlığı" \
-			net "Ağ ayarları" \
+			status "System status" \
+			apps "Apps (NAS, media, self-hosting)" \
+			share "Samba shares" \
+			nfs "NFS exports" \
+			fw "Firewall" \
+			power "Power, battery (UPS) and lid" \
+			disks "Disks and SMART health" \
+			net "Network" \
 			ssh "SSH" \
-			update "Sistemi güncelle"
-		is_live && set -- "$@" install "Diske kur (setup-alpine)"
-		c=$(dlg --title "LucidOS" --cancel-label "Çıkış" --menu "$(hostname) - bir işlem seçin:" 20 66 11 "$@") || break
+			update "Update system"
+		is_live && set -- "$@" install "Install to disk (setup-alpine)"
+		c=$(dlg --title "LucidOS" --cancel-label "Exit" --menu "$(hostname) - select an option:" 20 66 11 "$@") || break
 		case "$c" in
-		status)  show_out "Sistem durumu" "$LUCID_BIN" status ;;
+		status)  show_out "System status" "$LUCID_BIN" status ;;
 		apps)    menu_apps ;;
 		share)   menu_share ;;
 		nfs)     menu_nfs ;;
 		fw)      menu_fw ;;
 		power)   menu_power ;;
-		disks)   show_out "Diskler" "$LUCID_BIN" disks ;;
+		disks)   show_out "Disks" "$LUCID_BIN" disks ;;
 		net)     term_run "$LUCID_BIN" net ;;
 		ssh)     menu_ssh ;;
 		update)  term_run "$LUCID_BIN" update ;;

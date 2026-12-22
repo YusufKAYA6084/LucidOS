@@ -1,5 +1,5 @@
 #!/bin/sh
-# LucidOS koruma servisi: batarya (UPS), termal, kapak
+# LucidOS guard daemon: battery (UPS), thermal protection, lid backlight
 . /usr/lib/lucidos/common.sh
 
 mkdir -p "$LUCID_RUN"
@@ -13,19 +13,19 @@ crit_count=0
 lid_prev=open
 shutting_down=0
 
-trap 'lucid_load_conf; lucid_log "guard: yapılandırma yeniden yüklendi"' HUP
+trap 'lucid_load_conf; lucid_log "guard: configuration reloaded"' HUP
 trap 'backlight_on; exit 0' TERM INT
 
 do_shutdown() {
 	[ "$shutting_down" = 1 ] && return 0
 	shutting_down=1
-	lucid_notify "$1 - sistem güvenli şekilde kapatılıyor" crit
+	lucid_notify "$1 - shutting down cleanly" crit
 	lucid_run_hooks shutdown "$1"
 	sync
 	poweroff
 }
 
-# ---------------------------------------------------------------- batarya
+# ---------------------------------------------------------------- battery
 check_battery() {
 	local ac st cap el
 	ac=$(ac_online)
@@ -33,13 +33,13 @@ check_battery() {
 		case "$ac" in
 		0)
 			ac_lost_at=$(date +%s)
-			lucid_notify "Elektrik kesildi! Batarya ile çalışılıyor (%$(bat_capacity 2>/dev/null || echo '?'))" warning
+			lucid_notify "AC power lost, running on battery ($(bat_capacity 2>/dev/null || echo '?')%)" warning
 			lucid_run_hooks ac-lost "$(bat_capacity 2>/dev/null)"
 			;;
 		1)
 			ac_lost_at=0
 			bat_warned=0
-			lucid_notify "Elektrik geri geldi."
+			lucid_notify "AC power restored."
 			lucid_run_hooks ac-restored "$(bat_capacity 2>/dev/null)"
 			;;
 		esac
@@ -53,33 +53,33 @@ check_battery() {
 
 	if [ "$ac" = 0 ] || [ "$st" = Discharging ]; then
 		if [ "$cap" -le "$BATTERY_SHUTDOWN_PCT" ]; then
-			do_shutdown "Batarya kritik seviyede (%$cap)"
+			do_shutdown "Battery critical (${cap}%)"
 			return 0
 		fi
 		if [ "$bat_warned" = 0 ] && [ "$cap" -le "$BATTERY_WARN_PCT" ]; then
 			bat_warned=1
-			lucid_notify "Batarya düşük (%$cap). %$BATTERY_SHUTDOWN_PCT seviyesinde kapanacak." warning
+			lucid_notify "Battery low (${cap}%). Will shut down at ${BATTERY_SHUTDOWN_PCT}%." warning
 			lucid_run_hooks battery-low "$cap"
 		fi
 		if is_num "$BATTERY_MAX_MINUTES" && [ "$BATTERY_MAX_MINUTES" -gt 0 ] && [ "$ac_lost_at" -gt 0 ]; then
 			el=$(( ($(date +%s) - ac_lost_at) / 60 ))
 			if [ "$el" -ge "$BATTERY_MAX_MINUTES" ]; then
-				do_shutdown "Elektrik $el dakikadır yok"
+				do_shutdown "On battery for ${el} minutes"
 			fi
 		fi
 	fi
 }
 
-# ---------------------------------------------------------------- termal
+# ---------------------------------------------------------------- thermal
 check_thermal() {
 	local t
 	t=$(cpu_temp)
 	is_num "$t" || return 0
 	if [ "$t" -ge "$TEMP_CRIT" ]; then
 		crit_count=$((crit_count + 1))
-		lucid_log "CPU sıcaklığı kritik: ${t}°C ($crit_count/$TEMP_CRIT_CHECKS)" crit
+		lucid_log "CPU temperature critical: ${t}C ($crit_count/$TEMP_CRIT_CHECKS)" crit
 		if [ "$crit_count" -ge "$TEMP_CRIT_CHECKS" ]; then
-			do_shutdown "CPU aşırı ısındı (${t}°C). Fanı ve havalandırmayı kontrol edin"
+			do_shutdown "CPU overheated (${t}C). Check fan and airflow"
 		fi
 	else
 		crit_count=0
@@ -87,14 +87,14 @@ check_thermal() {
 	if [ "$t" -ge "$TEMP_WARN" ]; then
 		if [ "$temp_warned" = 0 ]; then
 			temp_warned=1
-			lucid_notify "CPU sıcaklığı yüksek: ${t}°C" warning
+			lucid_notify "CPU temperature high: ${t}C" warning
 		fi
 	elif [ "$t" -lt $((TEMP_WARN - 10)) ]; then
 		temp_warned=0
 	fi
 }
 
-# ---------------------------------------------------------------- kapak
+# ---------------------------------------------------------------- lid
 backlight_off() {
 	local bl n
 	for bl in /sys/class/backlight/*; do
@@ -124,8 +124,8 @@ check_lid() {
 	[ "$s" = none ] && return 0
 	[ "$s" = "$lid_prev" ] && return 0
 	case "$s" in
-	closed) backlight_off; lucid_log "kapak kapandı: ekran ışığı kapatıldı (sistem çalışıyor)" ;;
-	open)   backlight_on;  lucid_log "kapak açıldı" ;;
+	closed) backlight_off; lucid_log "lid closed: backlight off (system stays running)" ;;
+	open)   backlight_on;  lucid_log "lid opened" ;;
 	esac
 	lid_prev=$s
 }
@@ -141,7 +141,7 @@ write_state() {
 	} > "$LUCID_RUN/guard.state.tmp" && mv "$LUCID_RUN/guard.state.tmp" "$LUCID_RUN/guard.state"
 }
 
-lucid_log "guard başladı (AC=$prev_ac, batarya=$(bat_capacity 2>/dev/null || echo yok))"
+lucid_log "guard started (AC=$prev_ac, battery=$(bat_capacity 2>/dev/null || echo none))"
 
 while :; do
 	is_yes "$BATTERY_GUARD" && check_battery

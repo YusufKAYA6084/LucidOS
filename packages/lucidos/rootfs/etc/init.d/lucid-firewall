@@ -1,7 +1,7 @@
 #!/sbin/openrc-run
 # shellcheck shell=sh
 
-description="LucidOS güvenlik duvarı (nftables)"
+description="LucidOS firewall (nftables)"
 
 extra_started_commands="reload"
 
@@ -15,17 +15,17 @@ depend() {
 start() {
 	. /usr/lib/lucidos/common.sh
 	if ! is_yes "$FIREWALL_ENABLE"; then
-		einfo "güvenlik duvarı devre dışı (FIREWALL_ENABLE=no)"
+		einfo "firewall disabled (FIREWALL_ENABLE=no)"
 		/usr/libexec/lucidos/firewall flush
 		return 0
 	fi
-	ebegin "Güvenlik duvarı kuralları yükleniyor"
+	ebegin "Loading firewall rules"
 	/usr/libexec/lucidos/firewall apply
 	eend $?
 }
 
 stop() {
-	ebegin "Güvenlik duvarı kaldırılıyor"
+	ebegin "Removing firewall rules"
 	/usr/libexec/lucidos/firewall flush
 	eend 0
 }

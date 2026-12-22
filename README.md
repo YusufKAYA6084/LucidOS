@@ -1,122 +1,105 @@
 # LucidOS
 
-**Eski donanım, yeni görev.** Eski bilgisayarları ev sunucusuna çeviren, Alpine Linux tabanlı hafif bir sunucu dağıtımı.
-Referans donanım: **HP ProBook 4540s**.
+A lightweight server distribution built on Alpine Linux for older laptops and PCs.
+Reference hardware: **HP ProBook 4540s**.
 
 | | |
 |---|---|
-| Taban | Alpine Linux 3.25 (musl, OpenRC, linux-lts) |
-| Boşta RAM | yaklaşık 60–90 MB |
-| Arayüz | Sadece CLI + `lucid` yönetim aracı (dialog menüsü) |
-| Hedef | Başsız sunucu, NAS (Samba/NFS), self-hosting, medya (Jellyfin) |
+| Base | Alpine Linux 3.25 (musl, OpenRC, linux-lts) |
+| Idle RAM | ~60-90 MB |
+| Interface | CLI + `lucid` (dialog TUI) |
+| Focus | Headless server, NAS (Samba/NFS), self-hosting, media (Jellyfin) |
 
-## Özellikler
+## What's included
 
-- **Laptop sunucu gibi çalışır:** kapak kapanınca sistem çalışmaya devam eder, yalnızca ekran ışığı söner.
-- **Batarya UPS olarak kullanılır:** elektrik kesilince uyarı verir, belirlenen yüzdede (varsayılan %15) veya süre dolunca güvenli kapanır. Kanca (hook) desteği vardır.
-- **zram swap:** RAM'in %50'si kadar zstd ile sıkıştırılmış swap; 4 GB RAM'li makinede etkin olarak yaklaşık 6 GB kullanılabilir.
-- **Güç ve termal yönetimi:** TLP (AC/batarya profilleri, switchable Radeon GPU'yu kapatma), CPU aşırı ısınırsa güvenli kapanma.
-- **HDD/SSD ayarları:** I/O zamanlayıcı, readahead, laptop HDD'lerinde kafa park etmeyi önleme (APM 254), SMART izleme (smartd), haftalık TRIM.
-- **Güvenlik:** nftables güvenlik duvarı (varsayılan olarak yalnızca SSH açık), SSH sertleştirme, sysctl ağ ayarları.
-- **Tek komutla uygulama kurulumu:** `lucid apps install samba|nfs|jellyfin|caddy|syncthing`. Paket, servis ve güvenlik duvarı birlikte ayarlanır.
+- **Laptop-as-server:** Closing the lid turns off the backlight and keeps the system running.
+- **Battery as UPS:** Warns on AC loss and shuts down cleanly below the configured threshold (default 15%) or after a timeout. Supports custom hooks.
+- **zram swap:** Compressed swap (zstd) sized at 50% of RAM by default.
+- **Power & thermal management:** TLP tuned for AC uptime and battery runtime, plus thermal shutdown if CPU temperature stays critical.
+- **Storage tuning:** I/O scheduler and readahead defaults, APM 254 to prevent aggressive laptop HDD head parking, `smartd` monitoring, and weekly `fstrim` for SSDs.
+- **Security defaults:** `nftables` firewall (SSH only by default), hardened `sshd` config, and basic `sysctl` network settings.
+- **App modules:** `lucid apps install samba|nfs|jellyfin|caddy|syncthing` installs packages, enables services, and opens required firewall ports.
 
-## Proje yapısı
+## Layout
 
 ```
-build.sh                     Giriş noktası (WSL/Linux -> Alpine chroot -> ISO)
-config/lucidos.conf          Sürüm, Alpine dalı, donanım profili
-scripts/build-in-alpine.sh   Paket derleme + mkimage
+build.sh                     Entry point (Linux/WSL -> Alpine chroot -> ISO + APKs)
+config/lucidos.conf          Version, Alpine branch, hardware profile
+scripts/build-in-alpine.sh   APK build + mkimage invocation
 profile/
-  mkimg.lucidos.sh           ISO profili (mkimage)
-  genapkovl-lucidos.sh       Canlı sistem overlay'i (servisler, world, os-release)
-overlay/etc/                 motd, issue, ağ (canlı sistem)
-packages/lucidos/            APK paketi: lucidos, lucidos-hw-4540s, lucidos-hw-generic
-  APKBUILD
+  mkimg.lucidos.sh           mkimage profile
+  genapkovl-lucidos.sh       Live overlay generator (runlevels, world, os-release)
+overlay/etc/                 Live motd, issue, network defaults
+packages/lucidos/            APKBUILD for lucidos, lucidos-hw-4540s, lucidos-hw-generic
   rootfs/
-    usr/bin/lucid                    Yönetim aracı
-    usr/lib/lucidos/common.sh        Ortak fonksiyonlar
-    usr/libexec/lucidos/             guard, zram, power-tune, firewall
-    usr/share/lucidos/apps/*.app     Uygulama modülleri
-    etc/init.d/lucid-*               OpenRC servisleri
-    etc/lucidos/lucid.conf           Ana yapılandırma
-    etc/{sysctl.d,modprobe.d,tlp.d,ssh/sshd_config.d,periodic,profile.d}
-docs/HARDWARE.md             HP ProBook 4540s donanım notları
+    usr/bin/lucid            Management CLI & TUI
+    usr/lib/lucidos/common.sh
+    usr/libexec/lucidos/     guard, zram, power-tune, firewall
+    usr/share/lucidos/apps/  App module definitions (*.app)
+    etc/init.d/lucid-*       OpenRC services
+    etc/lucidos/lucid.conf   Main configuration
+docs/HARDWARE.md             HP ProBook 4540s hardware notes
 ```
 
-## ISO derleme (Windows + WSL2)
+## Building from source
 
-**1. WSL2'yi kur** (bir kerelik; yönetici PowerShell'de çalıştır, sonra bilgisayarı yeniden başlat):
-
-```powershell
-wsl --install -d Ubuntu
-```
-
-**2. WSL içinde derle:**
+On Linux or WSL2 (Ubuntu/Debian):
 
 ```bash
-cd /mnt/d/LucidOS
 sudo apt update && sudo apt install -y curl
-sudo ./build.sh            # -> out/lucidos-0.1.0-x86_64.iso
+sudo ./build.sh
 ```
 
-`build.sh` şunları yapar: Alpine minirootfs'i `/var/lib/lucidos-build` altına kurar, chroot içinde `lucidos` APK paketlerini derleyip imzalar, `aports/scripts`'i çeker ve `mkimage` ile ISO üretir. İlk derleme internet hızına göre 5–15 dakika sürer.
+Outputs are placed in `out/`:
+- `lucidos-<version>-x86_64.iso` and `.sha256`
+- `packages/` containing the built `.apk` files and `APKINDEX.tar.gz`
 
-| Komut | Açıklama |
+| Command | Action |
 |---|---|
-| `sudo ./build.sh` | ISO üretir |
-| `sudo ./build.sh shell` | Build chroot'unda kabuk açar (hata ayıklama için) |
-| `sudo ./build.sh clean` | Build ortamını siler |
+| `sudo ./build.sh` | Build ISO and `.apk` packages |
+| `sudo ./build.sh shell` | Open a shell inside the build chroot |
+| `sudo ./build.sh clean` | Remove the build chroot |
 
-> `build.sh: /usr/bin/env: 'bash\r'` hatası alırsanız dosyalar CRLF ile kaydedilmiştir: `sed -i 's/\r$//' build.sh`
+On Alpine Linux, `sudo ./build.sh` runs directly without creating a chroot.
 
-Alpine üzerinde (gerçek makine veya Alpine WSL) `sudo ./build.sh` chroot kurmadan doğrudan derler.
+## Installing on HP ProBook 4540s
 
-## Kurulum (HP ProBook 4540s)
-
-1. ISO'yu USB'ye yazın: **Rufus (DD modu)**, **Ventoy** veya `dd`.
-2. BIOS (açılışta `F10`):
-   - *System Configuration > Boot Options*: USB boot açık. Legacy veya UEFI ikisi de çalışır.
-   - Varsa *Wake on LAN* açık.
-   - Varsa *Power on when AC detected*: elektrik gelince otomatik açılma (sunucu için ideal).
-3. USB'den açın (`F9` boot menüsü) ve `root` ile şifresiz giriş yapın. Canlı sistem RAM'de çalışır.
-4. Diske kurun:
+1. Write the ISO to a USB drive using Rufus (DD mode), Ventoy, or `dd`.
+2. In BIOS (`F10`), enable USB boot (Legacy or UEFI both work). Enable *Wake on LAN* and *Power on when AC detected* if your BIOS exposes them.
+3. Boot from USB (`F9`) and log in as `root` (no password in live mode).
+4. Run the installer:
 
    ```sh
    setup-alpine
    ```
 
-   Disk adımında `sys` modunu seçin. Kurulum sırasında bir kullanıcı oluşturup SSH anahtarı ekleyin; root ile şifreli SSH girişi kapalıdır.
-5. Yeniden başlatın ve menüyü açın: `lucid`
+   Choose `sys` mode at the disk step. Create a regular user and add an SSH key — root password login over SSH is disabled by default.
+5. Reboot and run `lucid`.
 
-## lucid kullanımı
+## Usage
 
 ```sh
-lucid                              # menü
-lucid status                       # sistem durumu
-lucid apps list                    # uygulamalar
-lucid apps install samba           # NAS
-lucid share add arsiv /srv/arsiv   # Samba paylaşımı
-lucid share user ali               # Samba kullanıcısı
+lucid                                 # open menu
+lucid status                          # system overview
+lucid apps list                       # available app modules
+lucid apps install samba              # install Samba + open ports
+lucid share add archive /srv/archive  # create SMB share
+lucid share user alice                # add SMB user
 lucid export add /srv/nfs 192.168.1.0/24 rw
-lucid apps install jellyfin        # medya sunucusu -> http://ip:8096
+lucid apps install jellyfin           # media server on :8096
 lucid fw allow tcp 8080 192.168.1.0/24
-lucid power                        # batarya / sıcaklık / kapak
+lucid power                           # battery, temperature, lid status
 lucid power set battery-shutdown 20
-lucid power set battery-minutes 15 # kesintide 15 dk sonra kapan
-lucid disks                        # SMART sağlığı
-lucid ssh password off             # sadece anahtarla giriş
-lucid update
+lucid power set battery-minutes 15    # shut down after 15 min on battery
+lucid disks                           # block devices and SMART health
+lucid ssh password off                # key-only SSH
+lucid update                          # apk update && apk upgrade
 ```
 
-### Elektrik kesintisi kancaları
+### Power event hooks
 
-`/etc/lucidos/hooks/<olay>.d/` altına çalıştırılabilir betikler koyun. Olaylar: `ac-lost`, `ac-restored`, `battery-low`, `shutdown`. İlk argüman batarya yüzdesi (veya kapanma nedeni) olur. Örnek: kesintide Telegram bildirimi gönderme, diskleri uyutma.
+Place executable scripts in `/etc/lucidos/hooks/<event>.d/`. Events are `ac-lost`, `ac-restored`, `battery-low`, and `shutdown`. The first argument is the battery percentage (or shutdown reason).
 
-## Yol haritası
+## License
 
-- [ ] QEMU ile otomatik açılış testi (`build.sh test`)
-- [ ] Cevap dosyasıyla katılımsız kurulum (`setup-alpine -f`)
-- [ ] Daha fazla donanım profili (ThinkPad T420, Dell Latitude E6420 vb.)
-- [ ] Ek uygulama modülleri: WireGuard, Pi-hole/AdGuard Home, Home Assistant, Vaultwarden
-- [ ] LucidOS paket deposu (çevrimiçi güncellemeler için)
-- [ ] Bildirimler (e-posta/Telegram/ntfy) için hazır kancalar
+MIT

@@ -1,4 +1,4 @@
-# /usr/lib/lucidos/common.sh - LucidOS ortak fonksiyonlar (POSIX sh / busybox ash)
+# /usr/lib/lucidos/common.sh - shared helpers (POSIX sh / busybox ash)
 
 LUCID_CONF=${LUCID_CONF:-/etc/lucidos/lucid.conf}
 LUCID_RUN=/run/lucidos
@@ -42,7 +42,7 @@ lucid_notify() {
 	return 0
 }
 
-# conf_set KEY VALUE  -> lucid.conf içinde anahtarı güncelle/ekle
+# conf_set KEY VALUE -> update or append key in lucid.conf
 conf_set() {
 	if grep -q "^$1=" "$LUCID_CONF" 2>/dev/null; then
 		sed -i "s|^$1=.*|$1=$2|" "$LUCID_CONF"
@@ -51,7 +51,7 @@ conf_set() {
 	fi
 }
 
-# /etc/lucidos/hooks/<olay>.d/* altındaki çalıştırılabilirleri çalıştır
+# Run executable scripts under /etc/lucidos/hooks/<event>.d/
 lucid_run_hooks() {
 	local d h
 	d=/etc/lucidos/hooks/$1.d
@@ -67,14 +67,14 @@ lucid_run_hooks() {
 	return 0
 }
 
-# ---------------------------------------------------------------- güç kaynağı
+# ---------------------------------------------------------------- power supply
 # ps_find <Battery|Mains>
 ps_find() {
 	local p
 	for p in /sys/class/power_supply/*; do
 		[ -r "$p/type" ] || continue
 		[ "$(cat "$p/type" 2>/dev/null)" = "$1" ] || continue
-		# kablosuz mouse vb. cihaz bataryalarını atla
+		# Skip peripheral batteries (wireless mice, keyboards, etc.)
 		if [ -r "$p/scope" ] && [ "$(cat "$p/scope" 2>/dev/null)" = Device ]; then
 			continue
 		fi
@@ -89,7 +89,7 @@ ps_find() {
 
 bat_dir() { ps_find Battery; }
 
-# 1 = prizde, 0 = bataryada, unknown = AC adaptörü bilgisi yok (masaüstü)
+# Returns: 1 = AC online, 0 = on battery, unknown = no AC sensor (desktop)
 ac_online() {
 	local a
 	a=$(ps_find Mains) || { echo unknown; return 0; }
@@ -121,7 +121,7 @@ bat_status() {
 	cat "$b/status" 2>/dev/null || echo Unknown
 }
 
-# Batarya sağlığı: tam kapasite / tasarım kapasitesi (%)
+# Battery health: full capacity / design capacity (%)
 bat_health() {
 	local b pre f d
 	b=$(bat_dir) || return 1
@@ -137,8 +137,8 @@ bat_health() {
 	return 1
 }
 
-# ---------------------------------------------------------------- sıcaklık
-# CPU sıcaklığı (°C). Önce coretemp/k10temp, yoksa thermal_zone.
+# ---------------------------------------------------------------- temperature
+# CPU temperature (C). Prefers coretemp/k10temp, falls back to thermal_zone.
 cpu_temp() {
 	local h n f t max=0
 	for h in /sys/class/hwmon/hwmon*; do
@@ -158,7 +158,7 @@ cpu_temp() {
 	if [ "$max" -gt 0 ]; then echo $((max / 1000)); else echo "?"; fi
 }
 
-# ---------------------------------------------------------------- kapak
+# ---------------------------------------------------------------- lid
 lid_state() {
 	local f
 	for f in /proc/acpi/button/lid/*/state; do

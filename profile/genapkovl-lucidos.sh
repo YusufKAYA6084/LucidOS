@@ -1,11 +1,11 @@
 #!/bin/sh -e
-# LucidOS canlı sistem overlay'i (apkovl) üretir.
-# mkimage tarafından çağrılır: genapkovl-lucidos.sh <hostname>
-# Çıktı: <hostname>.apkovl.tar.gz (çalışma dizinine)
+# Generates the LucidOS live system overlay (apkovl).
+# Called by mkimage as: genapkovl-lucidos.sh <hostname>
+# Output: <hostname>.apkovl.tar.gz in current working directory.
 
 HOSTNAME="$1"
 if [ -z "$HOSTNAME" ]; then
-	echo "kullanım: $0 hostname" >&2
+	echo "usage: $0 hostname" >&2
 	exit 1
 fi
 
@@ -26,7 +26,7 @@ rc_add() {
 tmp="$(mktemp -d)"
 trap cleanup EXIT
 
-# Statik overlay dosyaları (motd, issue, network...)
+# Static overlay files (motd, issue, network defaults)
 if [ -n "${LUCIDOS_OVERLAY:-}" ] && [ -d "$LUCIDOS_OVERLAY/etc" ]; then
 	cp -r "$LUCIDOS_OVERLAY"/etc "$tmp"/
 fi
@@ -42,7 +42,6 @@ lucidos
 lucidos-hw-${LUCIDOS_HW_PROFILE:-4540s}
 EOF
 
-# os-release markalama
 makefile root:root 0644 "$tmp"/etc/os-release <<EOF
 NAME="${LUCIDOS_NAME:-LucidOS}"
 ID=lucidos
@@ -50,7 +49,7 @@ ID_LIKE=alpine
 VERSION_ID=${LUCIDOS_VERSION:-0.0.0}
 VERSION="${LUCIDOS_VERSION:-0.0.0} (${LUCIDOS_CODENAME:-dev})"
 PRETTY_NAME="${LUCIDOS_NAME:-LucidOS} ${LUCIDOS_VERSION:-0.0.0}"
-HOME_URL="https://github.com/lucidos"
+HOME_URL="https://github.com/YusufKAYA6084/LucidOS"
 EOF
 
 # sysinit

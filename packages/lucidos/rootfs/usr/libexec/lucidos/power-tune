@@ -1,5 +1,5 @@
 #!/bin/sh
-# LucidOS donanım ayarları: disk zamanlayıcı, readahead, APM, konsol karartma, WOL
+# LucidOS hardware tuning: disk scheduler, readahead, APM, console blanking, WOL
 . /usr/lib/lucidos/common.sh
 
 has_tlp() { command -v tlp >/dev/null 2>&1; }
@@ -36,21 +36,21 @@ for d in /sys/block/*; do
 	fi
 done
 
-# SATA bağlantı güç yönetimi (TLP yoksa)
+# SATA link power management (fallback when TLP is absent)
 if ! has_tlp; then
 	for h in /sys/class/scsi_host/host*/link_power_management_policy; do
 		[ -w "$h" ] && echo med_power_with_dipm > "$h" 2>/dev/null
 	done
 fi
 
-# Konsol karartma (dakika) - VT escape: ESC [ 9 ; n ]
+# Console blanking (minutes) via VT escape: ESC [ 9 ; n ]
 if is_num "$CONSOLE_BLANK_MIN"; then
 	for t in /dev/tty1 /dev/tty2 /dev/tty3 /dev/tty4 /dev/tty5 /dev/tty6; do
 		[ -w "$t" ] && printf '\033[9;%s]' "$CONSOLE_BLANK_MIN" > "$t" 2>/dev/null
 	done
 fi
 
-# Wake-on-LAN (kablolu arayüzler)
+# Wake-on-LAN on wired interfaces
 if is_yes "$WOL_ENABLE" && command -v ethtool >/dev/null 2>&1; then
 	for i in /sys/class/net/*; do
 		n=${i##*/}

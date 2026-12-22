@@ -1,4 +1,4 @@
-# LucidOS: interaktif girişte kısa durum özeti
+# LucidOS: show a brief status summary on interactive login
 case $- in
 	*i*) ;;
 	*) return 0 2>/dev/null ;;

@@ -1,4 +1,4 @@
-LucidOS \r (\l) - eski donanim icin hafif sunucu
+LucidOS \r (\l) - lightweight server OS for older hardware
 
-Canli mod: 'root' ile sifresiz giris. Kurulum: setup-alpine  |  Yonetim: lucid
+Live mode: login as 'root' (no password). Install: setup-alpine  |  Manage: lucid
 

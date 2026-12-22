@@ -1,7 +1,7 @@
 #!/sbin/openrc-run
 # shellcheck shell=sh
 
-description="LucidOS donanım ayarları (disk, konsol, Wake-on-LAN)"
+description="LucidOS hardware tuning (disks, console, Wake-on-LAN)"
 
 depend() {
 	need localmount
@@ -9,7 +9,7 @@ depend() {
 }
 
 start() {
-	ebegin "LucidOS donanım ayarları uygulanıyor"
+	ebegin "Applying LucidOS hardware tuning"
 	/usr/libexec/lucidos/power-tune
 	eend $?
 }

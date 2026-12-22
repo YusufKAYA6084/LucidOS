@@ -1,11 +1,8 @@
 #!/bin/sh
-# LucidOS güvenlik duvarı (nftables, 'inet lucidos' tablosu)
-#   firewall apply|flush|check|show
-# Kurallar /etc/lucidos/firewall.d/*.ports dosyalarından üretilir.
-# Satır biçimi:  <tcp|udp> <port|başlangıç-bitiş> [kaynak-ağ]
-#   tcp 22
-#   tcp 445 192.168.1.0/24
-#   udp 137-138
+# LucidOS firewall helper (nftables, 'inet lucidos' table)
+#   firewall apply|flush|check|show|gen
+# Rules are read from /etc/lucidos/firewall.d/*.ports
+# Line format: <tcp|udp> <port|start-end> [source-cidr]
 . /usr/lib/lucidos/common.sh
 
 FW_DIR=/etc/lucidos/firewall.d
@@ -28,10 +25,10 @@ gen() {
 		case "$proto" in
 		''|\#*) continue ;;
 		tcp|udp) ;;
-		*) echo "lucid-firewall: geçersiz protokol atlandı: $proto" >&2; continue ;;
+		*) echo "lucid-firewall: skipping invalid protocol: $proto" >&2; continue ;;
 		esac
 		case "$port" in
-		''|*[!0-9-]*) echo "lucid-firewall: geçersiz port atlandı: $port" >&2; continue ;;
+		''|*[!0-9-]*) echo "lucid-firewall: skipping invalid port: $port" >&2; continue ;;
 		esac
 		if [ -n "$src" ]; then
 			case "$src" in
@@ -56,20 +53,20 @@ case "${1:-}" in
 		;;
 	check)
 		gen > "$OUT"
-		nft -c -f "$OUT" && echo "kurallar geçerli"
+		nft -c -f "$OUT" && echo "rules valid"
 		;;
 	flush)
 		nft delete table inet lucidos 2>/dev/null
 		true
 		;;
 	show)
-		nft list table inet lucidos 2>/dev/null || echo "güvenlik duvarı kapalı"
+		nft list table inet lucidos 2>/dev/null || echo "firewall is disabled"
 		;;
 	gen)
 		gen
 		;;
 	*)
-		echo "kullanım: $0 apply|check|flush|show|gen" >&2
+		echo "usage: $0 apply|check|flush|show|gen" >&2
 		exit 1
 		;;
 esac

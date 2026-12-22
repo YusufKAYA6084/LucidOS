@@ -5,10 +5,10 @@
  | |__| |_| | (__| | (_| | |_| |___) |
  |_____\__,_|\___|_|\__,_|\___/|____/
 
- Eski donanım, yeni görev.  (Alpine Linux tabanlı)
+ Lightweight server OS for older hardware. (Alpine Linux base)
 
- Yönetim aracı ........ lucid           (menü)
- Durum ................ lucid status
- Uygulamalar .......... lucid apps list
- Diske kurulum ........ setup-alpine    (canlı moddaysanız)
+ Management menu ...... lucid
+ Status ............... lucid status
+ App modules .......... lucid apps list
+ Install to disk ...... setup-alpine    (live mode)
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Haftalık TRIM (SSD'ler). Desteklemeyen aygıtlar sessizce atlanır.
+# Weekly SSD TRIM. Unsupported filesystems/devices are skipped silently.
 awk '$1 ~ /^\/dev\// && $3 ~ /^(ext4|xfs|btrfs|f2fs|vfat)$/ {print $2}' /proc/mounts | sort -u |
 while read -r m; do
 	if fstrim "$m" >/dev/null 2>&1; then

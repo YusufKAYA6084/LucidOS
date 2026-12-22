@@ -1,15 +1,15 @@
-# lucid uygulama modülü: Samba (SMB dosya paylaşımı)
-APP_DESC="Samba - Windows/macOS/Linux dosya paylaşımı (NAS)"
+# lucid app module: Samba (SMB file sharing)
+APP_DESC="Samba - Windows/macOS/Linux file sharing (NAS)"
 APP_PKGS="samba"
 APP_SERVICES="samba"
 APP_PORTS="tcp 139
 tcp 445
 udp 137
 udp 138"
-APP_NOTES="Sonraki adımlar:
-  lucid share add arsiv /srv/arsiv     # paylaşım oluştur
-  lucid share user ali                 # samba kullanıcısı ekle
-Windows'tan erişim: \\\\$(hostname)\\arsiv"
+APP_NOTES="Next steps:
+  lucid share add archive /srv/archive   # create a share
+  lucid share user alice                 # add a samba user
+From Windows: \\\\$(hostname)\\archive"
 
 app_post_install() {
 	getent group lucidshare >/dev/null 2>&1 || addgroup -S lucidshare
@@ -18,7 +18,7 @@ app_post_install() {
 	if ! grep -q '# lucidos-managed' /etc/samba/smb.conf 2>/dev/null; then
 		[ -f /etc/samba/smb.conf ] && cp /etc/samba/smb.conf "/etc/samba/smb.conf.orig.$(date +%Y%m%d%H%M%S)"
 		cat > /etc/samba/smb.conf <<-EOF
-		# lucidos-managed - paylaşımlar: /etc/samba/lucidos-shares.conf (lucid share ...)
+		# lucidos-managed - shares live in /etc/samba/lucidos-shares.conf (lucid share ...)
 		[global]
 		   workgroup = WORKGROUP
 		   server string = LucidOS %h
@@ -32,7 +32,6 @@ app_post_install() {
 		   printing = bsd
 		   printcap name = /dev/null
 		   disable spoolss = yes
-		   # eski donanımda performans
 		   use sendfile = yes
 		   aio read size = 1
 		   aio write size = 1

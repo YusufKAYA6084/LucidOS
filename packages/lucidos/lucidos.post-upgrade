@@ -1,5 +1,5 @@
 #!/bin/sh
-# Yükseltmede de servis/ayar tutarlılığını sağla
+# Keep services and sshd drop-in include intact on upgrade
 for s in \
 	lucid-zram:boot \
 	lucid-firewall:boot \
