@@ -17,7 +17,7 @@ log() { printf '\033[1;36m[lucidos]\033[0m %s\n' "$*"; }
 log "Installing build dependencies"
 apk update
 apk add alpine-sdk alpine-conf apk-tools busybox fakeroot git \
-	syslinux xorriso squashfs-tools grub grub-efi mtools dosfstools
+	syslinux xorriso squashfs-tools grub grub-efi mtools dosfstools su-exec
 
 # ---------------------------------------------------------------- sources
 log "Staging sources into $W/src (normalizing line endings)"
@@ -66,10 +66,14 @@ chmod +x "$W/aports/scripts/genapkovl-lucidos.sh"
 
 # ---------------------------------------------------------------- ISO
 # mkimage.sh invokes apk with --usermode, which apk-tools refuses as root.
-# Run it as a dedicated unprivileged user.
+# Run it as a dedicated unprivileged user with access to the signing key.
 if ! id builder >/dev/null 2>&1; then
 	adduser -D -G abuild builder
 fi
+rm -rf /home/builder/.abuild
+cp -r /root/.abuild /home/builder/.abuild
+sed -i 's|/root/.abuild|/home/builder/.abuild|g' /home/builder/.abuild/abuild.conf
+chown -R builder:abuild /home/builder/.abuild
 chmod -R a+rX "$W/src/overlay"
 chown -R builder:abuild "$W/aports" "$W/repo"
 
@@ -78,15 +82,14 @@ mkdir -p "$W/mkwork" "$W/iso"
 chown builder:abuild "$W/mkwork" "$W/iso"
 
 log "Building ISO image (mkimage)"
-su -s /bin/sh builder -c "
-	set -eu
-	export LUCIDOS_OVERLAY='$W/src/overlay'
-	export LUCIDOS_HW_PROFILE='$HW_PROFILE'
-	export LUCIDOS_VERSION='$LUCIDOS_VERSION'
-	export LUCIDOS_NAME='$LUCIDOS_NAME'
-	export LUCIDOS_CODENAME='$LUCIDOS_CODENAME'
-	cd '$W/aports/scripts'
-	sh mkimage.sh \
+su-exec builder env \
+	HOME=/home/builder \
+	LUCIDOS_OVERLAY="$W/src/overlay" \
+	LUCIDOS_HW_PROFILE="$HW_PROFILE" \
+	LUCIDOS_VERSION="$LUCIDOS_VERSION" \
+	LUCIDOS_NAME="$LUCIDOS_NAME" \
+	LUCIDOS_CODENAME="$LUCIDOS_CODENAME" \
+	sh -c "cd '$W/aports/scripts' && sh mkimage.sh \
 		--tag '$LUCIDOS_VERSION' \
 		--outdir '$W/iso' \
 		--workdir '$W/mkwork' \
@@ -95,8 +98,7 @@ su -s /bin/sh builder -c "
 		--repository '$ALPINE_MIRROR/v$ALPINE_BRANCH/main' \
 		--repository '$ALPINE_MIRROR/v$ALPINE_BRANCH/community' \
 		--repository '$LOCAL_REPO' \
-		--profile lucidos
-"
+		--profile lucidos"
 
 # ---------------------------------------------------------------- export
 rm -rf "$SRC/out"
