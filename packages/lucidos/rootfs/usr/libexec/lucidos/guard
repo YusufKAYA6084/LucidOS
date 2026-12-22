@@ -8,6 +8,7 @@ prev_ac=$(ac_online)
 ac_lost_at=0
 [ "$prev_ac" = 0 ] && ac_lost_at=$(date +%s)
 bat_warned=0
+bat_crit_count=0
 temp_warned=0
 crit_count=0
 lid_prev=open
@@ -51,22 +52,43 @@ check_battery() {
 	is_num "$cap" || return 0
 	st=$(bat_status)
 
+	# Never trigger battery shutdown while on AC power or during live install
+	if [ "$ac" = 1 ]; then
+		bat_crit_count=0
+		return 0
+	fi
+
 	if [ "$ac" = 0 ] || [ "$st" = Discharging ]; then
 		if [ "$cap" -le "$BATTERY_SHUTDOWN_PCT" ]; then
-			do_shutdown "Battery critical (${cap}%)"
+			if is_live; then
+				if [ "$bat_warned" = 0 ]; then
+					bat_warned=1
+					lucid_notify "Battery low (${cap}%). Auto-shutdown is disabled in live mode." warning
+				fi
+				return 0
+			fi
+			bat_crit_count=$((bat_crit_count + 1))
+			lucid_log "Battery critical (${cap}%) ($bat_crit_count/3)" crit
+			if [ "$bat_crit_count" -ge 3 ]; then
+				do_shutdown "Battery critical (${cap}%)"
+			fi
 			return 0
+		else
+			bat_crit_count=0
 		fi
 		if [ "$bat_warned" = 0 ] && [ "$cap" -le "$BATTERY_WARN_PCT" ]; then
 			bat_warned=1
 			lucid_notify "Battery low (${cap}%). Will shut down at ${BATTERY_SHUTDOWN_PCT}%." warning
 			lucid_run_hooks battery-low "$cap"
 		fi
-		if is_num "$BATTERY_MAX_MINUTES" && [ "$BATTERY_MAX_MINUTES" -gt 0 ] && [ "$ac_lost_at" -gt 0 ]; then
+		if ! is_live && is_num "$BATTERY_MAX_MINUTES" && [ "$BATTERY_MAX_MINUTES" -gt 0 ] && [ "$ac_lost_at" -gt 0 ]; then
 			el=$(( ($(date +%s) - ac_lost_at) / 60 ))
 			if [ "$el" -ge "$BATTERY_MAX_MINUTES" ]; then
 				do_shutdown "On battery for ${el} minutes"
 			fi
 		fi
+	else
+		bat_crit_count=0
 	fi
 }
 

@@ -1,6 +1,6 @@
 # Maintainer: LucidOS <build@lucidos.local>
 pkgname=lucidos
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=0
 pkgdesc="LucidOS base system: services, tuning defaults, and lucid management tool"
 url="https://github.com/YusufKAYA6084/LucidOS"
